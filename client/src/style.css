@@ -2311,7 +2311,7 @@ textarea::placeholder {
   align-items: flex-start;
 }
 .outline-name {
-  font-family: ui-monospace, Consolas, monospace;
+  font-family: inherit;
   font-size: 14px;
   text-align: left;
   justify-content: flex-start;
@@ -2342,7 +2342,7 @@ textarea::placeholder {
   border: 0;
   padding: 8px 0 8px 12px;
   max-width: none;
-  font-family: ui-monospace, Consolas, monospace;
+  font-family: inherit;
 }
 .outline-children {
   border-left: 1px solid var(--bronze);
@@ -2910,5 +2910,16 @@ dialog:not(.fullscreen-tree):not(.print-dialog) {
   }
   .hierarchy-content .tree-node {
     width: 143px;
+  }
+  .outline-person .hierarchy-person-pair:has(> svg),
+  .outline-person .family-couple {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    border-left: 2px solid var(--bronze);
+    padding-left: 6px;
+  }
+  .outline-person .hierarchy-person-pair > svg,
+  .outline-person .family-couple > svg {
+    display: none;
   }
 }
