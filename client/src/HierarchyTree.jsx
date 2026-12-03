@@ -24,6 +24,9 @@ export default function HierarchyTree({
   root,
   selected,
   ancestors = [],
+  location = [],
+  routePages = [],
+  localTree = false,
   style,
   version,
   api,
@@ -36,6 +39,9 @@ export default function HierarchyTree({
     person: root,
     selected,
     ancestors,
+    location,
+    routePages,
+    localTree,
     version,
     api,
     focus,
@@ -53,7 +59,7 @@ export default function HierarchyTree({
       </p>
       {style === "outline" ? (
         <div className="outline-scroll">
-          <HierarchyPerson {...props} />
+          <HierarchyPerson key={root.id} {...props} />
         </div>
       ) : (
         <TransformWrapper
@@ -72,7 +78,7 @@ export default function HierarchyTree({
             wrapperClass="canvas hierarchy-canvas"
             contentClass="canvas-content hierarchy-content"
           >
-            <HierarchyPerson {...props} />
+            <HierarchyPerson key={root.id} {...props} />
           </TransformComponent>
         </TransformWrapper>
       )}
@@ -137,8 +143,13 @@ function HierarchyPerson(props) {
     [detail, setDetail] = useState(null),
     [error, setError] = useState("");
   useEffect(() => {
-    if (ancestors.includes(person.id) || selected === person.id) setOpen(true);
-  }, [selected, ancestors.join(",")]);
+    if (
+      ancestors.includes(person.id) ||
+      props.location.includes(person.id) ||
+      selected === person.id
+    )
+      setOpen(true);
+  }, [selected, ancestors.join(","), props.location.join(",")]);
   useEffect(() => {
     if (!open) return;
     let active = true;
@@ -158,7 +169,9 @@ function HierarchyPerson(props) {
   }, [open, person.id, version]);
   if (path.includes(person.id)) return null;
   const headPartner =
-    depth === 0 ? detail?.families.find((f) => f.partner)?.partner : null;
+    depth === 0 && !props.localTree
+      ? detail?.families.find((f) => f.partner)?.partner
+      : null;
   return (
     <div
       className={outline ? "outline-person" : "generation-person"}
@@ -179,7 +192,9 @@ function HierarchyPerson(props) {
         <div className="hierarchy-person-label">
           {!outline && (
             <span className="generation-label">
-              {depth === 0 ? "Clan heads" : "Generation " + (depth + 1)}
+              {depth === 0 && !props.localTree
+                ? "Clan heads"
+                : "Generation " + (person.generation || depth + 1)}
             </span>
           )}
           <div className="hierarchy-person-pair">
@@ -235,12 +250,18 @@ function HierarchyPerson(props) {
 }
 function HierarchyFamily(props) {
   const { person, detail, family, api, version, depth, outline } = props;
+  const locatedOffset = props.routePages.find(
+    (step) => step.parent === person.id && step.union === family.id,
+  )?.offset;
   const [result, setResult] = useState(null),
-    [offset, setOffset] = useState(0),
+    [offset, setOffset] = useState(locatedOffset ?? 0),
     [ordering, setOrdering] = useState(null),
     [saving, setSaving] = useState(false),
     [refresh, setRefresh] = useState(0),
     [error, setError] = useState("");
+  useEffect(() => {
+    if (locatedOffset !== undefined) setOffset(locatedOffset);
+  }, [props.selected, locatedOffset]);
   useEffect(() => {
     let active = true;
     api(
@@ -248,6 +269,10 @@ function HierarchyFamily(props) {
     )
       .then((r) => {
         if (active) {
+          if (offset && offset >= r.total) {
+            setOffset(Math.max(0, Math.floor((r.total - 1) / 12) * 12));
+            return;
+          }
           setResult(r);
           setError("");
         }
@@ -262,7 +287,7 @@ function HierarchyFamily(props) {
   return (
     <div className="hierarchy-family" data-union={family.id || "single"}>
       <div className="family-group-label">
-        {depth === 0 ? (
+        {depth === 0 && !props.localTree ? (
           "Children of both clan heads"
         ) : family.partner ? (
           <div className="family-couple" aria-label="Parents">

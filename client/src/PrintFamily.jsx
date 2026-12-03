@@ -110,8 +110,12 @@ export default function PrintFamily({ api, person, close }) {
     [error, setError] = useState("");
   useEffect(() => {
     const old = document.activeElement;
-    ref.current.showModal();
-    return () => old?.focus();
+    const dialog = ref.current;
+    dialog.showModal();
+    return () => {
+      if (dialog.open) dialog.close();
+      old?.focus();
+    };
   }, []);
   async function prepare() {
     setBusy(true);
@@ -289,10 +293,12 @@ export default function PrintFamily({ api, person, close }) {
             Close
           </button>
         </div>
-        <p>
-          Print a compact family record. Several family groups can share a
-          sheet, with page references to follow each generation.
-        </p>
+        {person && (
+          <p>
+            Selected person:{" "}
+            <strong>{person.full_name || person.first_name}</strong>
+          </p>
+        )}
         <label>
           What would you like to print?
           <select
@@ -303,21 +309,18 @@ export default function PrintFamily({ api, person, close }) {
               setReport(null);
             }}
           >
-            {person && (
-              <option value="branch">
-                {person.full_name || person.first_name || "This person"} and all
-                descendants
-              </option>
-            )}
-            {person && (
-              <option value="immediate">
-                {person.full_name || person.first_name || "This person"},
-                partner(s) and children only
-              </option>
-            )}
+            {person && <option value="branch">All descendants</option>}
+            {person && <option value="immediate">Immediate family</option>}
             <option value="all">Entire clan - all recorded families</option>
           </select>
         </label>
+        <p className="field-help">
+          {scope === "all"
+            ? "Includes every recorded family in the clan."
+            : scope === "immediate"
+              ? "Includes the selected person, their partners, and their children."
+              : "Includes the selected person, their descendants, and their partners across all generations."}
+        </p>
         <label>
           Paper size
           <select
@@ -342,11 +345,6 @@ export default function PrintFamily({ api, person, close }) {
             </option>
           </select>
         </label>
-        <p className="field-help">
-          To print Tangaya's branch, close this window, select Tangaya, then
-          choose Print family tree. Partners are included, but their unrelated
-          branches are not followed.
-        </p>
         <button className="primary" disabled={busy} onClick={prepare}>
           {busy
             ? "Preparing all generations…"
@@ -359,6 +357,13 @@ export default function PrintFamily({ api, person, close }) {
             {error}
           </p>
         )}
+        <button
+          className="primary"
+          disabled={busy || !report}
+          onClick={() => window.print()}
+        >
+          Print / Save as PDF
+        </button>
         {report && (
           <>
             <p role="status">
@@ -374,9 +379,6 @@ export default function PrintFamily({ api, person, close }) {
               scale. Turn browser headers and footers off. Choose your printer
               or “Save as PDF”. Black-and-white printing works well.
             </p>
-            <button className="primary" onClick={() => window.print()}>
-              Print / Save as PDF
-            </button>
             <div
               className={"print-preview print-" + orientation}
               aria-label="Page preview"

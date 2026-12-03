@@ -2923,3 +2923,12 @@ dialog:not(.fullscreen-tree):not(.print-dialog) {
     display: none;
   }
 }
+
+.family-path {
+  margin: 0 16px 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.family-path strong {
+  display: block;
+}

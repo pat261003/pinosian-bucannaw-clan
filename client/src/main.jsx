@@ -126,7 +126,7 @@ function App() {
   const [fullScreen, setFullScreen] = useState(false);
   const [showMembers, setShowMembers] = useState(false);
   const [printing, setPrinting] = useState(false);
-  const [treeStyle, setTreeStyle] = useState("generations");
+  const [treeStyle, setTreeStyle] = useState("outline");
   const [stats, setStats] = useState(null),
     [list, setList] = useState({ items: [], total: 0 }),
     [query, setQuery] = useState(""),
@@ -266,7 +266,10 @@ function App() {
     const t = setTimeout(() => setNotice(""), 4000);
     return () => clearTimeout(t);
   }, [notice]);
-  const focus = (id) => {
+  const pendingDetails = useRef(null);
+  const focus = (id, showDetails = true) => {
+    pendingDetails.current =
+      showDetails && matchMedia("(max-width: 1100px)").matches ? id : null;
     setSelected(id);
     setUnionId("");
     setChildOffset(0);
@@ -288,6 +291,21 @@ function App() {
     setNotice("Saved to the family tree. Everyone can see this update.");
   };
   const p = tree?.person?.id === selected ? tree.person : null;
+  const route = p?.tree_path;
+  const treeRoot =
+    !p || p.is_clan_head
+      ? heads[0]
+      : route
+        ? heads.find((h) => h.id === route.members[0].id) || heads[0]
+        : p;
+  const treeLocation = route?.members.map((member) => member.id) || [];
+  useEffect(() => {
+    if (!p || pendingDetails.current !== p.id || fullScreen) return;
+    pendingDetails.current = null;
+    const panel = document.querySelector(".person-detail");
+    panel?.focus({ preventScroll: true });
+    panel?.scrollIntoView({ block: "start" });
+  }, [p, fullScreen]);
   return (
     <div className="app">
       {fullScreen && (
@@ -297,14 +315,17 @@ function App() {
           close={() => setFullScreen(false)}
         >
           <HierarchyTree
-            root={heads[0]}
+            root={treeRoot}
+            location={treeLocation}
+            routePages={route?.pages}
+            localTree={!!p && !route}
             selected={selected}
             ancestors={p?.ancestor_ids || []}
             style="generations"
             version={version}
             api={api}
             focus={(id) => {
-              focus(id);
+              focus(id, false);
             }}
           />
         </Modal>
@@ -375,7 +396,12 @@ function App() {
               {showMembers ? "Hide member list" : "Browse all members"}
             </button>
             {heads.length > 0 && (
-              <button onClick={() => focus(heads[0].id)}>
+              <button
+                onClick={() => {
+                  focus(heads[0].id, false);
+                  document.querySelector(".workspace")?.scrollIntoView();
+                }}
+              >
                 Back to clan heads
               </button>
             )}
@@ -521,28 +547,41 @@ function App() {
                       <button onClick={() => setPrinting(true)}>
                         Print family tree
                       </button>
-                      <label className="tree-display">
-                        Display
-                        <select
-                          aria-label="Tree display"
-                          value={treeStyle}
-                          onChange={(e) => setTreeStyle(e.target.value)}
-                        >
-                          <option value="generations">Generation tree</option>
-                          <option value="outline">Simple tree</option>
-                        </select>
-                      </label>
+                      <button
+                        onClick={() =>
+                          setTreeStyle(
+                            treeStyle === "outline" ? "generations" : "outline",
+                          )
+                        }
+                      >
+                        {treeStyle === "outline"
+                          ? "Visual tree"
+                          : "Family list"}
+                      </button>
                     </div>
-                    {!p.branches.some((id) => heads.some((h) => h.id === id)) &&
-                      !p.is_clan_head && (
-                        <p className="field-help">
-                          This person is not yet linked as a descendant of the
-                          clan heads. Use their details to add or correct their
-                          parents.
-                        </p>
-                      )}
+                    {route?.members.length > 1 && (
+                      <p className="family-path">
+                        <strong>Family path</strong>{" "}
+                        {route.members
+                          .map(
+                            (member) =>
+                              member.name +
+                              (member.partner ? " (partner)" : ""),
+                          )
+                          .join(" → ")}
+                      </p>
+                    )}
+                    {!route && (
+                      <p className="field-help">
+                        Showing {name(p)}’s family. This family has no recorded
+                        path from the clan heads.
+                      </p>
+                    )}
                     <HierarchyTree
-                      root={heads[0]}
+                      root={treeRoot}
+                      location={treeLocation}
+                      routePages={route?.pages}
+                      localTree={!!p && !route}
                       selected={p.id}
                       ancestors={p.ancestor_ids}
                       style={treeStyle}
@@ -1066,6 +1105,7 @@ function ParentChoice({
   create,
   confirm,
   reviewChild,
+  correctionChild,
 }) {
   const [fresh, setFresh] = useState(null);
   const [choice, setChoice] = useState("");
@@ -1130,7 +1170,7 @@ function ParentChoice({
     );
   const partners = fresh.families
     .map((f) => f.partner)
-    .filter((p) => p && p.id !== reviewChild?.id);
+    .filter((p) => p && p.id !== (correctionChild || reviewChild)?.id);
   const second =
     choice === "existing" ? existing : partners.find((p) => p.id === choice);
   const allowed =
@@ -1138,9 +1178,10 @@ function ParentChoice({
   return (
     <section className="parent-step">
       <p>
-        {reviewChild ? (
+        {correctionChild || reviewChild ? (
           <>
-            Review the other parent of <strong>{name(reviewChild)}</strong>.
+            Confirm the parents of{" "}
+            <strong>{name(correctionChild || reviewChild)}</strong>.
           </>
         ) : (
           <>
@@ -1182,7 +1223,7 @@ function ParentChoice({
               <PersonPicker
                 value={existing?.id}
                 onChange={(_, member) => setExisting(member)}
-                exclude={[person.id, reviewChild?.id]}
+                exclude={[person.id, (correctionChild || reviewChild)?.id]}
               />
             )}
             {!reviewChild && (
@@ -1223,7 +1264,7 @@ function ParentChoice({
           })
         }
       >
-        {reviewChild
+        {reviewChild || correctionChild
           ? "Confirm and save parents"
           : "Confirm parents and continue"}
       </button>
@@ -1254,47 +1295,13 @@ function ReviewParentButton({ person, version, open }) {
 }
 
 function ReviewParent({ person, parent, done, close }) {
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const saving = useRef(false);
-  async function confirm({ first, second }) {
-    if (saving.current) return;
-    saving.current = true;
-    setBusy(true);
-    setError("");
-    try {
-      await api("/persons/" + person.id + "/parents", {
-        method: "PUT",
-        body: JSON.stringify({
-          parent_ids: [first.id, second.id],
-          expected_parent_ids: [first.id],
-        }),
-      });
-      done();
-    } catch (e) {
-      setError(e.message);
-    } finally {
-      saving.current = false;
-      setBusy(false);
-    }
-  }
   return (
-    <Modal
-      title="Review other parent"
-      close={() => {
-        if (!saving.current) close();
-      }}
-    >
-      <div aria-busy={busy} inert={busy || undefined}>
-        <ParentChoice person={parent} reviewChild={person} confirm={confirm} />
-      </div>
-      {busy && <p role="status">Saving parents…</p>}
-      {error && (
-        <p role="alert" className="error">
-          {error}
-        </p>
-      )}
-    </Modal>
+    <MovePerson
+      person={person}
+      startingParent={parent}
+      done={done}
+      close={close}
+    />
   );
 }
 
@@ -1331,6 +1338,8 @@ function PersonForm({
     saving = useRef(false),
     [error, setError] = useState(""),
     [duplicates, setDuplicates] = useState([]),
+    [duplicateRole, setDuplicateRole] = useState(""),
+    duplicateOverrides = useRef({}),
     [busy, setBusy] = useState(false);
   const formHeading = useRef(null);
   useEffect(() => {
@@ -1339,10 +1348,21 @@ function PersonForm({
   async function submit(allow = false) {
     setError("");
     if (saving.current || (relation === "child" && !parents)) return;
+    if (allow) duplicateOverrides.current[duplicateRole || "child"] = true;
     saving.current = true;
     setBusy(true);
     try {
+      if (parentFor) {
+        saved({ ...values, draft: true });
+        return;
+      }
       const otherParent = parents?.second?.id;
+      const newParentDraft = parents?.second?.draft
+        ? {
+            ...parents.second,
+            allow_duplicate: !!duplicateOverrides.current.other_parent,
+          }
+        : null;
       if (relation === "child") {
         const fresh = await api("/persons/" + person.id);
         if (otherParent) await api("/persons/" + otherParent);
@@ -1371,6 +1391,7 @@ function PersonForm({
               parent_id: relation === "parent" ? existing : person.id,
               child_id: relation === "parent" ? person.id : existing,
               ...(relation === "child" ? { confirmed_parents: true } : {}),
+              ...(newParentDraft ? { new_other_parent: newParentDraft } : {}),
               ...(relation === "child" && otherParent
                 ? { other_parent_id: otherParent }
                 : {}),
@@ -1382,12 +1403,15 @@ function PersonForm({
           method: edit ? "PUT" : "POST",
           body: JSON.stringify({
             ...values,
-            allow_duplicate: allow,
+            allow_duplicate: !!duplicateOverrides.current.child,
             ...(relation
               ? {
                   relation: {
                     type: relation,
                     person_id: person.id,
+                    ...(newParentDraft
+                      ? { new_other_parent: newParentDraft }
+                      : {}),
                     ...(relation === "child" && otherParent
                       ? { other_parent_id: otherParent }
                       : {}),
@@ -1401,6 +1425,7 @@ function PersonForm({
     } catch (e) {
       setError(e.message);
       setDuplicates(e.duplicates || []);
+      setDuplicateRole(e.duplicate_role || "");
     } finally {
       saving.current = false;
       setBusy(false);
@@ -1443,6 +1468,8 @@ function PersonForm({
           createdParent={createdParent}
           create={() => setNewParent(true)}
           confirm={(choice) => {
+            if (parents?.second !== choice.second)
+              duplicateOverrides.current.other_parent = false;
             setParents(choice);
             setCreatedParent(null);
             setChoosingParents(false);
@@ -1473,8 +1500,8 @@ function PersonForm({
           )}
           {parentFor && (
             <p className="field-help">
-              Save this person to the tree, then confirm them as the other
-              parent of the child you are adding with {name(parentFor)}.
+              Enter this person’s details, then confirm them as the other parent
+              of the child you are adding with {name(parentFor)}.
             </p>
           )}
           <p className="field-help">
@@ -1703,17 +1730,19 @@ function PersonForm({
             </p>
           )}
           <div className="form-footer">
-            <button type="button" onClick={close}>
+            <button type="button" disabled={busy} onClick={close}>
               Cancel
             </button>
             <button className="primary" disabled={busy}>
               {busy
                 ? "Saving…"
-                : edit
-                  ? "Save changes"
-                  : mode === "existing"
-                    ? "Connect member"
-                    : "Add family member"}
+                : parentFor
+                  ? "Use these details"
+                  : edit
+                    ? "Save changes"
+                    : mode === "existing"
+                      ? "Connect member"
+                      : "Add family member"}
               <Check size={16} />
             </button>
           </div>
@@ -1790,111 +1819,85 @@ function DeletePerson({ person, close, done }) {
     </Modal>
   );
 }
-function MovePerson({ person, close, done }) {
-  const [parent, setParent] = useState(""),
-    [details, setDetails] = useState(null),
-    [other, setOther] = useState(""),
-    [busy, setBusy] = useState(false),
-    [error, setError] = useState("");
-  useEffect(() => {
-    setDetails(null);
-    setOther("");
-    if (!parent) return;
-    let active = true;
-    api("/persons/" + parent)
-      .then((p) => {
-        if (active) {
-          setDetails(p);
-          setOther(
-            p.is_clan_head
-              ? p.families.find((f) => f.partner)?.partner.id || ""
-              : "",
-          );
-        }
-      })
-      .catch((e) => {
-        if (active) setError(e.message);
+function MovePerson({ person, startingParent, close, done }) {
+  const [current, setCurrent] = useState(person);
+  const [first, setFirst] = useState(startingParent || null);
+  const [review, setReview] = useState(!!startingParent);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const saving = useRef(false);
+  async function confirm({ first, second }) {
+    if (saving.current) return;
+    setError("");
+    saving.current = true;
+    setBusy(true);
+    try {
+      await api("/persons/" + person.id + "/parents", {
+        method: "PUT",
+        body: JSON.stringify({
+          parent_ids: [first.id, ...(second ? [second.id] : [])],
+          expected_parent_ids: current.parents.map((parent) => parent.id),
+        }),
       });
-    return () => {
-      active = false;
-    };
-  }, [parent]);
+      done();
+    } catch (e) {
+      if (e.code === "parents_changed" && Array.isArray(e.parents)) {
+        setCurrent({ ...current, parents: e.parents });
+        setFirst(null);
+        setReview(false);
+      }
+      setError(e.message);
+    } finally {
+      saving.current = false;
+      setBusy(false);
+    }
+  }
   return (
-    <Modal title="Change parents / family" close={busy ? () => {} : close}>
-      <p className="form-intro">
-        Choose the correct parent for <strong>{name(person)}</strong>. This
-        replaces their current parents. Their own children, partners, and
-        personal details stay with them.
+    <Modal
+      title={startingParent ? "Review other parent" : "Change parents / family"}
+      close={() => {
+        if (!saving.current) close();
+      }}
+    >
+      <p>
+        Changing parents for <strong>{name(person)}</strong>.
       </p>
-      <div className="field-help">
+      <p>
         Current parents:{" "}
-        {person.parents.map(name).join(" and ") || "None recorded"}
-      </div>
-      <PersonPicker
-        value={parent}
-        onChange={(id) => {
-          setParent(id);
-          setError("");
-        }}
-        exclude={[person.id]}
-      />
-      {details &&
-        (details.is_clan_head ? (
-          <p className="field-help">
-            Both clan heads will be recorded as parents: {name(details)} and{" "}
-            {name(details.families.find((f) => f.partner)?.partner)}.
-          </p>
-        ) : (
-          <label>
-            Other parent
-            <select value={other} onChange={(e) => setOther(e.target.value)}>
-              <option value="" disabled>
-                Choose the other parent
-              </option>
-              {details.families
-                .filter((f) => f.partner && f.partner.id !== person.id)
-                .map((f) => (
-                  <option key={f.id} value={f.partner.id}>
-                    {name(f.partner)}
-                  </option>
-                ))}
-              <option value="single">No other parent / Unknown</option>
-            </select>
-          </label>
-        ))}
+        {current.parents.map(name).join(" and ") || "None recorded"}
+      </p>
       {error && (
-        <p className="error" role="alert">
+        <p role="alert" className="error">
           {error}
         </p>
       )}
-      <div className="form-footer">
-        <button disabled={busy} onClick={close}>
-          Cancel
-        </button>
-        <button
-          className="primary"
-          disabled={busy || !details || !other}
-          onClick={async () => {
-            setBusy(true);
-            setError("");
-            try {
-              await api("/persons/" + person.id + "/parents", {
-                method: "PUT",
-                body: JSON.stringify({
-                  parent_ids: [parent, ...(other !== "single" ? [other] : [])],
-                }),
-              });
-              done();
-            } catch (e) {
-              setError(e.message);
-            } finally {
-              setBusy(false);
-            }
-          }}
-        >
-          {busy ? "Saving…" : "Save correct family"}
-        </button>
+      <div aria-busy={busy} inert={busy || undefined}>
+        {first ? (
+          <>
+            <button
+              type="button"
+              onClick={() => {
+                setFirst(null);
+                setReview(false);
+              }}
+            >
+              Choose a different first parent
+            </button>
+            <ParentChoice
+              person={first}
+              correctionChild={person}
+              reviewChild={review ? person : null}
+              confirm={confirm}
+            />
+          </>
+        ) : (
+          <PersonPicker
+            onChange={(_, member) => setFirst(member)}
+            exclude={[person.id]}
+          />
+        )}
       </div>
+      {busy && <p role="status">Saving parents…</p>}
     </Modal>
   );
 }

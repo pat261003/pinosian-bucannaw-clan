@@ -30,6 +30,18 @@ try {
       ? { channel: process.env.PLAYWRIGHT_CHANNEL }
       : {}),
   });
+  async function switchTree(target, style) {
+    const button = target.getByRole("button", {
+      name: style === "outline" ? "Family list" : "Visual tree",
+      exact: true,
+    });
+    if (await button.isVisible()) await button.click();
+    await expect(
+      target.locator(
+        style === "outline" ? ".outline-scroll" : ".hierarchy-canvas",
+      ),
+    ).toBeVisible();
+  }
   const page = await browser.newPage({
       viewport: { width: 1440, height: 1000 },
     }),
@@ -37,6 +49,8 @@ try {
   page.setDefaultTimeout(15000);
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("http://127.0.0.1:5174");
+  await expect(page.locator(".outline-scroll")).toBeVisible();
+  await page.getByRole("button", { name: "Visual tree", exact: true }).click();
   await expect(page.locator(".person-detail h2")).toHaveText("Pinosian");
   await expect(page.locator(".hierarchy-person-pair")).toContainText(
     "Bucannaw",
@@ -141,6 +155,7 @@ try {
   phone.setDefaultTimeout(15000);
   phone.on("pageerror", (e) => errors.push(e.message));
   await phone.goto("http://127.0.0.1:5174");
+  await phone.getByRole("button", { name: "Visual tree", exact: true }).tap();
   await expect(phone.locator(".mobile-clan-brand")).toBeVisible();
   // Mobile browsers without the Fullscreen API still fill the viewport.
   await phone.evaluate(() => {
@@ -196,6 +211,7 @@ try {
     { timeout: 20000 },
   );
   await page.reload();
+  await page.getByRole("button", { name: "Visual tree", exact: true }).click();
   await expect(page.locator(".generation-children").first()).toContainText(
     "Shared Family Member",
   );
@@ -246,10 +262,10 @@ try {
     .getByRole("button", { name: /Bucannaw/ })
     .tap();
   await expect(phone.getByRole("dialog")).toContainText(
-    "Both clan heads will be recorded",
+    "Bucannaw and Pinosian",
   );
   await phone
-    .getByRole("button", { name: "Save correct family", exact: true })
+    .getByRole("button", { name: "Confirm and save parents", exact: true })
     .tap();
   await expect(phone.getByRole("dialog")).toHaveCount(0);
   await phone.getByRole("button", { name: "Delete person", exact: true }).tap();
@@ -312,6 +328,7 @@ try {
     { data: { parent_ids: [older.id] } },
   );
   await page.reload();
+  await page.getByRole("button", { name: "Visual tree", exact: true }).click();
   await expect(
     page.locator('[data-generation="1"] > .hierarchy-person-heading'),
   ).toContainText("Pinosian");
@@ -327,9 +344,7 @@ try {
   await expect(
     page.locator('[data-generation="1"] > .hierarchy-person-heading'),
   ).toContainText("Bucannaw");
-  await page
-    .getByLabel("Tree display", { exact: true })
-    .selectOption("outline");
+  await switchTree(page, "outline");
   await expect(page.locator(".outline-scroll")).toContainText(
     "Grandchild entered first",
   );
@@ -358,9 +373,7 @@ try {
     fullPage: true,
   });
   await phone.reload();
-  await phone
-    .getByLabel("Tree display", { exact: true })
-    .selectOption("outline");
+  await switchTree(phone, "outline");
   await expect(
     phone
       .locator(".outline-children")
@@ -399,9 +412,7 @@ try {
     path: "test-results/simple-tree-mobile.png",
     fullPage: true,
   });
-  await page
-    .getByLabel("Tree display", { exact: true })
-    .selectOption("generations");
+  await switchTree(page, "generations");
   await expect(
     page.locator('[data-person-id="' + grandchild.id + '"]'),
   ).toHaveAttribute("data-generation", "3");
@@ -550,11 +561,39 @@ try {
     .fill("New Parent With No Prior Link");
   await otherForm.getByLabel("Gender").selectOption("Unknown");
   await otherForm
-    .getByRole("button", { name: "Add family member", exact: true })
+    .getByRole("button", { name: "Use these details", exact: true })
     .tap();
+  expect(
+    (
+      await (
+        await page.request.get(
+          "http://127.0.0.1:3002/api/search?q=New%20Parent%20With%20No%20Prior%20Link",
+        )
+      ).json()
+    ).total,
+  ).toBe(0);
   await expect(childForm.locator(".parent-summary")).toContainText(
     "New Parent With No Prior Link",
   );
+  await childForm.getByRole("button", { name: "Close dialog" }).tap();
+  expect(
+    (
+      await (
+        await page.request.get(
+          "http://127.0.0.1:3002/api/search?q=New%20Parent%20With%20No%20Prior%20Link",
+        )
+      ).json()
+    ).total,
+  ).toBe(0);
+  childForm = await startChild();
+  await childForm
+    .getByRole("button", { name: "Add a new person as the other parent" })
+    .tap();
+  await otherForm
+    .getByLabel("First name")
+    .fill("New Parent With No Prior Link");
+  await otherForm.getByLabel("Gender").selectOption("Unknown");
+  await otherForm.getByRole("button", { name: "Use these details" }).tap();
   await childForm
     .getByRole("button", { name: "Confirm parents and continue" })
     .tap();
@@ -578,9 +617,7 @@ try {
     await page.setViewportSize({ width, height });
     await searchFor(page, anchorName);
     for (const style of ["outline", "generations"]) {
-      await page
-        .getByLabel("Tree display", { exact: true })
-        .selectOption(style);
+      await switchTree(page, style);
       expect(
         await page.evaluate(
           () => document.documentElement.scrollWidth <= innerWidth,
@@ -591,6 +628,53 @@ try {
       ).toBeVisible();
     }
   }
+  await searchFor(phone, "Couple Test Partner");
+  await expect(phone.locator(".family-path")).toContainText(
+    "Couple Test Partner (partner)",
+  );
+  await expect(
+    phone.locator(".family-couple").filter({ hasText: "Couple Test Partner" }),
+  ).toBeVisible();
+  await addFixture("Unlinked Root Test");
+  await searchFor(phone, "Unlinked Root Test");
+  await expect(
+    phone
+      .locator(".hierarchy-view")
+      .getByRole("button", { name: "View Unlinked Root Test", exact: true }),
+  ).toBeVisible();
+  await phone.getByRole("button", { name: "Back to clan heads" }).tap();
+  await expect(phone.locator(".person-detail h2")).toHaveText("Pinosian");
+  for (let i = 1; i <= 13; i++)
+    await addFixture("Later sibling " + i, {
+      type: "child",
+      person_id: heads[0].id,
+    });
+  await searchFor(phone, "Later sibling 13");
+  await expect(
+    phone
+      .locator(".hierarchy-view")
+      .getByRole("button", { name: "View Later sibling 13", exact: true }),
+  ).toBeVisible();
+  await expect(
+    phone
+      .locator(".hierarchy-view")
+      .getByRole("button", { name: "Previous children", exact: true })
+      .first(),
+  ).toBeEnabled();
+  await phone.evaluate(() => {
+    document.body.style.zoom = "2";
+  });
+  await expect(
+    phone.getByRole("button", { name: "See their details" }),
+  ).toBeVisible();
+  expect(
+    await phone.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await phone.evaluate(() => {
+    document.body.style.zoom = "";
+  });
   // An unattended foreground tab must stop spending database compute.
   await page.clock.install();
   let revisionRequests = 0;
@@ -600,10 +684,8 @@ try {
   await page.clock.fastForward(121000);
   await page.clock.fastForward(20000);
   expect(revisionRequests).toBe(0);
-  await page
-    .getByLabel("Tree display", { exact: true })
-    .selectOption("outline");
-  await page.getByLabel("Tree display", { exact: true }).click();
+  await switchTree(page, "outline");
+  await page.getByRole("button", { name: "Visual tree", exact: true }).click();
   await expect.poll(() => revisionRequests).toBeGreaterThan(0);
   console.log(
     "PASS: clan logo, seeded editable heads, unrestricted edits, optional fields, required gender, separate-browser automatic sync, reload persistence, mobile layout and zoom; anchored generations, simple tree, saved sibling ordering, and mobile ordering dialog.",
