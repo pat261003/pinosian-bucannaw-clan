@@ -10,6 +10,7 @@ import {
   idSchema,
   personSchema,
   createPerson,
+  createOtherParent,
   union,
   addParents,
   ensurePerson,
@@ -119,7 +120,7 @@ export function createApp(db, { requestsPerMinute = 240 } = {}) {
       fail("Select a person for immediate-family printing.");
     res.json(printReport(await graph(db), root, scope));
   });
-  function detail(g, id) {
+  function detail(g, id, withTreePath = false) {
     const p = g.byId.get(id);
     if (!p) fail("Family member not found.", 404);
     const ancestorIds = new Set(),
@@ -134,8 +135,60 @@ export function createApp(db, { requestsPerMinute = 240 } = {}) {
       unions = g.unions.filter((u) =>
         [u.person1_id, u.person2_id].includes(id),
       );
+    function clanPath(target) {
+      const pending = [target],
+        next = new Map([[target, null]]);
+      for (const member of pending) {
+        if (g.byId.get(member).is_clan_head) {
+          const members = [],
+            pages = [];
+          for (let at = member; at;) {
+            members.push({ id: at, name: g.byId.get(at).full_name });
+            const link = next.get(at);
+            if (link) {
+              const siblings = g.links.filter(
+                (r) => r.parent_id === at && r.union_id === link.union_id,
+              );
+              pages.push({
+                parent: at,
+                union: link.union_id,
+                offset: Math.floor(siblings.indexOf(link) / 12) * 12,
+              });
+            }
+            at = link?.child_id;
+          }
+          return { members, pages };
+        }
+        const incoming = g.links
+          .filter((link) => link.child_id === member)
+          .sort(
+            (a, b) =>
+              Number(g.byId.get(a.parent_id).entry_order) -
+              Number(g.byId.get(b.parent_id).entry_order),
+          );
+        for (const link of incoming) {
+          if (link.child_id === member && !next.has(link.parent_id)) {
+            next.set(link.parent_id, link);
+            pending.push(link.parent_id);
+          }
+        }
+      }
+      return null;
+    }
+    let treePath = withTreePath ? clanPath(id) : null;
+    if (withTreePath && !treePath) {
+      for (const u of unions) {
+        const partner = u.person1_id === id ? u.person2_id : u.person1_id;
+        treePath = clanPath(partner);
+        if (treePath) {
+          treePath.members.push({ id, name: p.full_name, partner: true });
+          break;
+        }
+      }
+    }
     return {
       ...p,
+      tree_path: treePath,
       ancestor_ids: [...ancestorIds],
       branch_names: p.branches.map((id) => ({
         id,
@@ -231,7 +284,7 @@ export function createApp(db, { requestsPerMinute = 240 } = {}) {
   });
   app.get("/api/tree/:id", async (req, res) => {
     const g = await graph(db),
-      p = detail(g, req.params.id);
+      p = detail(g, req.params.id, true);
     const family =
       p.families.find((f) => String(f.id || "single") === req.query.union) ||
       p.families[0] ||
@@ -309,9 +362,14 @@ export function createApp(db, { requestsPerMinute = 240 } = {}) {
           rows.length !== expected_parent_ids.length ||
           rows.some((row) => !expected_parent_ids.includes(row.parent_id))
         ) {
+          const { rows: parents } = await c.query(
+            "SELECT p.* FROM persons p JOIN parent_child_relationships r ON r.parent_id=p.id WHERE r.child_id=$1",
+            [child],
+          );
           fail(
-            "This child's parents changed. Close this window and review the updated family.",
+            "The recorded parents changed. Review the current parents before choosing again.",
             409,
+            { code: "parents_changed", parents },
           );
         }
       }
@@ -400,15 +458,23 @@ export function createApp(db, { requestsPerMinute = 240 } = {}) {
         parent_id: idSchema,
         child_id: idSchema,
         other_parent_id: idSchema.optional(),
+        new_other_parent: personSchema
+          .extend({ allow_duplicate: z.boolean().optional() })
+          .optional(),
         confirmed_parents: z.boolean().optional(),
       })
       .parse(req.body);
     res.status(201).json(
       await db.transaction(async (c) => {
+        if (b.new_other_parent && (!b.confirmed_parents || b.other_parent_id))
+          fail("Confirm exactly one other parent.");
+        const other = b.new_other_parent
+          ? (await createOtherParent(c, b.new_other_parent)).id
+          : b.other_parent_id;
         await addParents(
           c,
           b.child_id,
-          [b.parent_id, ...(b.other_parent_id ? [b.other_parent_id] : [])],
+          [b.parent_id, ...(other ? [other] : [])],
           { confirmed: b.confirmed_parents },
         );
         return { ok: true };
@@ -503,6 +569,10 @@ export function createApp(db, { requestsPerMinute = 240 } = {}) {
         ? e.message
         : "Unable to complete the request. Please try again.",
       ...(e.duplicates ? { duplicates: e.duplicates } : {}),
+      ...(e.duplicate_role ? { duplicate_role: e.duplicate_role } : {}),
+      ...(e.code === "parents_changed"
+        ? { code: e.code, parents: e.parents }
+        : {}),
     });
   });
   return app;

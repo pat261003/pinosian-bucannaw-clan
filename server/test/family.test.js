@@ -675,3 +675,61 @@ test("confirmed parent links reject stale or different parents without moving th
     new Set([first, second]),
   );
 });
+
+test("a drafted second parent is saved with the child and rolls back on a failed link", async () => {
+  const create = async (first_name) =>
+    (
+      await request(app)
+        .post("/api/persons")
+        .send({ first_name, gender: "Unknown" })
+        .expect(201)
+    ).body.id;
+  const first = await create("Atomic first parent");
+  const child = await create("Atomic existing child");
+  const submit = (parent, draft) =>
+    request(app)
+      .post("/api/relationships/parent-child")
+      .send({
+        child_id: child,
+        parent_id: parent,
+        confirmed_parents: true,
+        new_other_parent: { first_name: draft, gender: "Unknown" },
+      });
+  await submit(child, "Rolled back other parent").expect(400);
+  const search = async (q) =>
+    (await request(app).get("/api/search").query({ q }).expect(200)).body;
+  assert.equal((await search("Rolled back other parent")).total, 0);
+  await submit(first, "Atomic second parent").expect(201);
+  const parents = (
+    await request(app)
+      .get("/api/persons/" + child + "/parents")
+      .expect(200)
+  ).body;
+  assert.deepEqual(parents.map((p) => p.full_name).sort(), [
+    "Atomic first parent",
+    "Atomic second parent",
+  ]);
+  const stale = await request(app)
+    .put("/api/persons/" + child + "/parents")
+    .send({ parent_ids: [first], expected_parent_ids: [first] })
+    .expect(409);
+  assert.equal(stale.body.code, "parents_changed");
+  assert.equal(stale.body.parents.length, 2);
+
+  await request(app)
+    .post("/api/persons")
+    .send({
+      first_name: "New atomic child",
+      gender: "Unknown",
+      relation: {
+        type: "child",
+        person_id: first,
+        new_other_parent: {
+          first_name: "Atomic second parent",
+          gender: "Unknown",
+        },
+      },
+    })
+    .expect(409);
+  assert.equal((await search("New atomic child")).total, 0);
+});

@@ -162,6 +162,20 @@ export async function addParents(
   );
   return pair;
 }
+export async function createOtherParent(db, draft) {
+  try {
+    return await createPerson(db, draft);
+  } catch (error) {
+    if (error.duplicates)
+      fail(
+        "Possible existing member for the other parent. Choose that member or confirm that this is a different person.",
+        409,
+        { duplicates: error.duplicates, duplicate_role: "other_parent" },
+      );
+    throw error;
+  }
+}
+
 export async function createPerson(db, body) {
   const p = personSchema.parse(body);
   const relation = body.relation
@@ -170,9 +184,17 @@ export async function createPerson(db, body) {
           type: z.enum(["child", "parent", "spouse"]),
           person_id: idSchema,
           other_parent_id: idSchema.optional(),
+          new_other_parent: personSchema
+            .extend({ allow_duplicate: z.boolean().optional() })
+            .optional(),
         })
         .parse(body.relation)
     : null;
+  if (
+    relation?.new_other_parent &&
+    (relation.type !== "child" || relation.other_parent_id)
+  )
+    fail("Confirm exactly one other parent.");
   const duplicates = (
     await db.query(
       "SELECT *,birth_date::text FROM persons WHERE (birth_date=$1 OR birth_date IS NULL OR $1::date IS NULL) AND lower(first_name)=lower($2) AND lower(last_name)=lower($3) AND lower(middle_name)=lower($4) AND ($2<>'' OR $3<>'' OR $4<>'')",
@@ -201,11 +223,15 @@ export async function createPerson(db, body) {
       await union(db, person.id, relation.person_id);
     else if (relation.type === "parent")
       await addParents(db, relation.person_id, [person.id]);
-    else
+    else {
+      const other = relation.new_other_parent
+        ? (await createOtherParent(db, relation.new_other_parent)).id
+        : relation.other_parent_id;
       await addParents(db, person.id, [
         relation.person_id,
-        ...(relation.other_parent_id ? [relation.other_parent_id] : []),
+        ...(other ? [other] : []),
       ]);
+    }
   }
   return person;
 }
