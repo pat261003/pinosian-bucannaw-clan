@@ -113,7 +113,12 @@ export async function union(db, a, b, reuse = false) {
     )
   ).rows[0];
 }
-export async function addParents(db, child, parents) {
+export async function addParents(
+  db,
+  child,
+  parents,
+  { confirmed = false } = {},
+) {
   const heads = (await db.query("SELECT person_id FROM clan_heads")).rows.map(
     (h) => h.person_id,
   );
@@ -129,6 +134,11 @@ export async function addParents(db, child, parents) {
       [child],
     )
   ).rows;
+  if (confirmed && prior.some((row) => !parents.includes(row.parent_id)))
+    fail(
+      "This child already has a different parent recorded. Review their parents before changing the family.",
+      409,
+    );
   const combined = [...new Set([...prior.map((r) => r.parent_id), ...parents])];
   if (combined.includes(child)) fail("A person cannot be their own parent.");
   if (combined.length > 2)

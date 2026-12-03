@@ -573,7 +573,7 @@ main {
   font-size: 12px;
   overflow-wrap: anywhere;
 }
-.member-card span:not(.avatar) {
+.member-card span:not(.avatar, .life-status) {
   display: block;
   font-size: 10px;
   font-weight: 400;
@@ -714,7 +714,7 @@ main {
   max-width: 130px;
   overflow-wrap: anywhere;
 }
-.tree-node > span:not(.avatar) {
+.tree-node > span:not(.avatar, .life-status) {
   font-size: 10px;
   color: var(--ink);
   font-weight: 400;
@@ -1427,7 +1427,7 @@ textarea {
   .member-card strong {
     font-size: 13px;
   }
-  .member-card span:not(.avatar) {
+  .member-card span:not(.avatar, .life-status) {
     font-size: 11px;
   }
   .tree-caption {
@@ -1924,7 +1924,7 @@ form > label,
 .member-card strong {
   font-size: 14px;
 }
-.member-card span:not(.avatar) {
+.member-card span:not(.avatar, .life-status) {
   font-size: 12px;
 }
 .member-card small {
@@ -1933,7 +1933,7 @@ form > label,
 .tree-node strong {
   font-size: 14px;
 }
-.tree-node > span:not(.avatar) {
+.tree-node > span:not(.avatar, .life-status) {
   font-size: 12px;
 }
 .tree-node small {
@@ -2726,7 +2726,7 @@ textarea,
 .tree-node strong {
   font-size: 20px;
 }
-.tree-node > span:not(.avatar) {
+.tree-node > span:not(.avatar, .life-status) {
   font-size: 16px;
 }
 .outline-name {
@@ -2741,21 +2741,174 @@ textarea,
     min-width: 0;
   }
 }
-.life-status {
-  display: inline-block;
-  font-size: 14px;
-  line-height: 1.4;
-  font-weight: 600;
-}
 .person-detail > .life-status {
   margin: 8px 0;
   padding: 6px 10px;
-  border: 1px solid var(--bronze);
-  border-radius: 6px;
-}
-.tree-node > .life-status {
-  font-size: 16px;
 }
 .outline-name .life-status {
   font-size: 13px;
+}
+
+/* Shared status labels use text as well as color. */
+.life-status {
+  display: inline-block;
+  padding: 3px 8px;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  font-weight: 700;
+  line-height: 1.35;
+  white-space: normal;
+  font-size: 14px;
+}
+.life-status.status-living {
+  color: #14532d;
+  background: #dcfce7;
+}
+.life-status.status-deceased {
+  color: #334155;
+  background: #e2e8f0;
+}
+.life-status.status-unknown {
+  color: #713f12;
+  background: #fef3c7;
+}
+.person-detail > .life-status {
+  border-color: currentColor;
+}
+
+.tree-area,
+.hierarchy-view,
+.person-detail,
+.hierarchy-person-label,
+.outline-person,
+.outline-person .hierarchy-family,
+.family-group-label {
+  min-width: 0;
+}
+.hierarchy-view {
+  overflow: hidden;
+}
+.hierarchy-canvas {
+  max-width: 100%;
+}
+.hierarchy-content .tree-node {
+  height: auto;
+  overflow-wrap: anywhere;
+}
+.family-couple {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+.family-couple > svg {
+  flex: none;
+  align-self: center;
+}
+.family-couple .tree-node {
+  align-self: stretch;
+}
+.family-group-label {
+  overflow-wrap: anywhere;
+}
+.family-add-child {
+  margin: 0 0 10px;
+}
+.branch-toggle {
+  min-width: 44px;
+  min-height: 44px;
+}
+.outline-person .family-couple {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+.outline-name {
+  flex-wrap: wrap;
+  max-width: 100%;
+  min-width: 0;
+}
+.outline-name strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.outline-person .hierarchy-person-pair {
+  min-width: 0;
+  max-width: 100%;
+}
+.outline-person > .hierarchy-branches,
+.outline-children {
+  margin-left: 0;
+  padding-left: 10px;
+}
+.outline-children > .outline-person::before {
+  left: -10px;
+  width: 10px;
+}
+.dialog,
+dialog:not(.fullscreen-tree):not(.print-dialog) {
+  max-height: calc(100dvh - 24px);
+}
+.parent-step fieldset {
+  margin: 0 0 12px;
+  padding: 8px;
+  min-width: 0;
+  border: 1px solid var(--line);
+}
+.parent-step legend {
+  font-size: 17px;
+  font-weight: 700;
+}
+.parent-step .parent-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  min-height: 44px;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+.parent-option input[type="radio"] {
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+}
+.parent-step button {
+  max-width: 100%;
+  white-space: normal;
+}
+.parent-summary {
+  margin: 12px 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 800px) {
+  .outline-scroll {
+    padding: 8px;
+  }
+  .outline-person > .hierarchy-branches,
+  .outline-children {
+    padding-left: 6px;
+  }
+  .outline-children > .outline-person::before {
+    left: -6px;
+    width: 6px;
+  }
+  .outline-person .family-group-label {
+    padding-left: 0;
+  }
+  .person-detail {
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (max-width: 540px) {
+  .hierarchy-content {
+    padding: 12px !important;
+  }
+  .hierarchy-person-heading,
+  .hierarchy-person-pair {
+    gap: 6px;
+  }
+  .hierarchy-content .tree-node {
+    width: 143px;
+  }
 }

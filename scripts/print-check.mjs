@@ -82,7 +82,10 @@ try {
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("http://127.0.0.1:5175");
-  await page.getByRole("button", { name: "View Tangaya", exact: true }).click();
+  await page
+    .locator(".hierarchy-person-heading")
+    .getByRole("button", { name: "View Tangaya", exact: true })
+    .click();
   await expect(page.locator(".person-detail h2")).toHaveText("Tangaya");
   await page
     .getByRole("button", { name: "Print family tree", exact: true })

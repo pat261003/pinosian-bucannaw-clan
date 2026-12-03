@@ -22,6 +22,7 @@ import {
 
 import "./style.css";
 import HierarchyTree from "./HierarchyTree.jsx";
+import LifeStatus from "./LifeStatus.jsx";
 import PrintFamily from "./PrintFamily.jsx";
 const API = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
 async function api(path, options = {}) {
@@ -79,7 +80,8 @@ function Modal({ title, close, children, fullscreen = false }) {
   const ref = useRef();
   useEffect(() => {
     const old = document.activeElement;
-    ref.current.showModal();
+    const dialog = ref.current;
+    dialog.showModal();
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     if (fullscreen)
@@ -88,6 +90,7 @@ function Modal({ title, close, children, fullscreen = false }) {
       document.body.style.overflow = previousOverflow;
       if (fullscreen && document.fullscreenElement)
         document.exitFullscreen?.().catch(() => {});
+      if (dialog.open) dialog.close();
       old?.focus();
     };
   }, []);
@@ -96,7 +99,10 @@ function Modal({ title, close, children, fullscreen = false }) {
       ref={ref}
       className={fullscreen ? "fullscreen-tree" : undefined}
       aria-label={title}
-      onCancel={close}
+      onCancel={(event) => {
+        event.preventDefault();
+        close();
+      }}
       onClick={(e) => {
         if (e.target === ref.current) close();
       }}
@@ -271,8 +277,8 @@ function App() {
   const add = (relation = null, other = null) => {
     setModal(
       relation
-        ? { type: "person", relation, person: tree?.person, other }
-        : { type: "choose", person: tree?.person },
+        ? { type: "person", relation, person: p, other }
+        : { type: "choose", person: p },
     );
   };
   const saved = (p) => {
@@ -281,7 +287,7 @@ function App() {
     if (p?.id) focus(p.id);
     setNotice("Saved to the family tree. Everyone can see this update.");
   };
-  const p = tree?.person;
+  const p = tree?.person?.id === selected ? tree.person : null;
   return (
     <div className="app">
       {fullScreen && (
@@ -422,11 +428,7 @@ function App() {
                     <div>
                       <strong>{name(person)}</strong>
                       <span>{date(person.birth_date)}</span>
-                      <span className="life-status">
-                        {!person.life_status || person.life_status === "Unknown"
-                          ? "Living status unknown"
-                          : person.life_status}
-                      </span>
+                      <LifeStatus status={person.life_status} />
                       <small>
                         Generation {person.generation} ·{" "}
                         {person.branches.length}{" "}
@@ -489,7 +491,7 @@ function App() {
           ) : selected ? (
             <div className="explorer">
               <div className="tree-area">
-                {tree ? (
+                {p ? (
                   <>
                     <div className="focus-actions">
                       <div>
@@ -501,14 +503,12 @@ function App() {
                         Add a relative
                       </button>
                       <button
-                        onClick={() =>
-                          document
-                            .querySelector(".person-detail")
-                            ?.scrollIntoView({
-                              behavior: "smooth",
-                              block: "start",
-                            })
-                        }
+                        onClick={() => {
+                          const details =
+                            document.querySelector(".person-detail");
+                          details?.focus({ preventScroll: true });
+                          details?.scrollIntoView({ block: "start" });
+                        }}
                       >
                         See their details <ChevronDown size={15} />
                       </button>
@@ -549,6 +549,14 @@ function App() {
                       version={version}
                       api={api}
                       focus={focus}
+                      addChild={(person, other) =>
+                        setModal({
+                          type: "person",
+                          relation: "child",
+                          person,
+                          other,
+                        })
+                      }
                     />
                     <div className="canvas-legend">
                       <span>
@@ -569,7 +577,11 @@ function App() {
                 )}
               </div>
               {p && (
-                <aside className="person-detail">
+                <aside
+                  className="person-detail"
+                  tabIndex={-1}
+                  aria-label="Selected family member details"
+                >
                   <div className="person-top">
                     <Avatar person={p} large />
                     <button
@@ -598,11 +610,7 @@ function App() {
                     </div>
                   )}
                   <span className="tag">Generation {p.generation}</span>
-                  <span className="life-status">
-                    {p.life_status === "Unknown" || !p.life_status
-                      ? "Living status unknown"
-                      : p.life_status}
-                  </span>
+                  <LifeStatus status={p.life_status} />
                   <div className="facts">
                     <span>
                       <Calendar size={16} />
@@ -671,6 +679,15 @@ function App() {
                       <p className="muted">No parents recorded · Family root</p>
                     )}
                   </DetailSection>
+                  {p.parents.length === 1 && (
+                    <ReviewParentButton
+                      person={p}
+                      version={version}
+                      open={(parent) =>
+                        setModal({ type: "review-parent", person: p, parent })
+                      }
+                    />
+                  )}
                   <DetailSection
                     title={`Spouses / Partners (${p.families.filter((f) => f.partner).length})`}
                   >
@@ -696,22 +713,14 @@ function App() {
                           />
                           <div>
                             <button
-                              onClick={() => {
-                                setTreeStyle("outline");
-                                document
-                                  .querySelector(".hierarchy-view")
-                                  ?.scrollIntoView({ behavior: "smooth" });
-                              }}
-                            >
-                              See their children
-                            </button>
-                            <button
                               onClick={() =>
                                 add("child", f.partner?.id || "single")
                               }
                             >
                               <Plus size={13} />
-                              Add child
+                              {f.partner
+                                ? "Add child to this couple"
+                                : "Add child"}
                             </button>
                           </div>
                         </div>
@@ -771,6 +780,13 @@ function App() {
               "Person deleted. Their other relatives are still in the tree.",
             );
           }}
+        />
+      )}
+      {modal?.type === "review-parent" && (
+        <ReviewParent
+          {...modal}
+          close={() => setModal(null)}
+          done={() => saved(modal.person)}
         />
       )}
       {modal?.type === "move" && (
@@ -950,7 +966,7 @@ function PersonPicker({ value, onChange, exclude = [] }) {
               type="button"
               className={value === p.id ? "picked" : ""}
               key={p.id}
-              onClick={() => onChange(p.id)}
+              onClick={() => onChange(p.id, p)}
             >
               {name(p)}
               <small>{date(p.birth_date)}</small>
@@ -1042,7 +1058,256 @@ function AddChooser({ person, close, choose }) {
     </Modal>
   );
 }
-function PersonForm({ close, saved, focus, edit, relation, person, other }) {
+function ParentChoice({
+  person,
+  preferred,
+  previous,
+  createdParent,
+  create,
+  confirm,
+  reviewChild,
+}) {
+  const [fresh, setFresh] = useState(null);
+  const [choice, setChoice] = useState("");
+  const [existing, setExisting] = useState(null);
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const continueButton = useRef(null);
+  useEffect(() => {
+    let active = true;
+    api("/persons/" + person.id)
+      .then((result) => {
+        if (!active) return;
+        const partners = result.families.filter((f) => f.partner);
+        setFresh(result);
+        setChoice(
+          partners.some((f) => f.partner.id === preferred)
+            ? preferred
+            : preferred === "single" && !reviewChild
+              ? "single"
+              : partners.length === 1
+                ? partners[0].partner.id
+                : "",
+        );
+      })
+      .catch((e) => {
+        if (active) setError(e.message);
+      });
+    return () => {
+      active = false;
+    };
+  }, [person.id, preferred, attempt]);
+  useEffect(() => {
+    const picked = createdParent || previous;
+    if (picked) {
+      setExisting(picked);
+      setChoice("existing");
+    }
+  }, [createdParent, previous, fresh]);
+  useEffect(() => {
+    if (fresh) {
+      const button = continueButton.current;
+      if (button?.disabled)
+        button.closest(".parent-step")?.querySelector("input")?.focus();
+      else button?.focus();
+    }
+  }, [fresh]);
+  if (!fresh)
+    return error ? (
+      <p role="alert">
+        {error}{" "}
+        <button
+          onClick={() => {
+            setError("");
+            setAttempt((n) => n + 1);
+          }}
+        >
+          Retry
+        </button>
+      </p>
+    ) : (
+      <p role="status">Loading parents…</p>
+    );
+  const partners = fresh.families
+    .map((f) => f.partner)
+    .filter((p) => p && p.id !== reviewChild?.id);
+  const second =
+    choice === "existing" ? existing : partners.find((p) => p.id === choice);
+  const allowed =
+    second || (choice === "single" && !reviewChild && !fresh.is_clan_head);
+  return (
+    <section className="parent-step">
+      <p>
+        {reviewChild ? (
+          <>
+            Review the other parent of <strong>{name(reviewChild)}</strong>.
+          </>
+        ) : (
+          <>
+            You are adding a relative of <strong>{name(fresh)}</strong>.
+          </>
+        )}
+      </p>
+      <fieldset>
+        <legend>
+          {reviewChild
+            ? "Who is the other parent?"
+            : "Who are the child's parents?"}
+        </legend>
+        {partners.map((partner) => (
+          <label className="parent-option" key={partner.id}>
+            <input
+              type="radio"
+              name="parent-choice"
+              checked={choice === partner.id}
+              onChange={() => setChoice(partner.id)}
+            />
+            <span>
+              {name(fresh)} and {name(partner)}
+            </span>
+          </label>
+        ))}
+        {!fresh.is_clan_head && (
+          <>
+            <label className="parent-option">
+              <input
+                type="radio"
+                name="parent-choice"
+                checked={choice === "existing"}
+                onChange={() => setChoice("existing")}
+              />
+              <span>Choose someone already in the tree</span>
+            </label>
+            {choice === "existing" && (
+              <PersonPicker
+                value={existing?.id}
+                onChange={(_, member) => setExisting(member)}
+                exclude={[person.id, reviewChild?.id]}
+              />
+            )}
+            {!reviewChild && (
+              <label className="parent-option">
+                <input
+                  type="radio"
+                  name="parent-choice"
+                  checked={choice === "single"}
+                  onChange={() => setChoice("single")}
+                />
+                <span>{name(fresh)} only. Other parent unknown.</span>
+              </label>
+            )}
+          </>
+        )}
+      </fieldset>
+      {create && !fresh.is_clan_head && (
+        <button type="button" onClick={create}>
+          Add a new person as the other parent
+        </button>
+      )}
+      {allowed && (
+        <p className="parent-summary">
+          <strong>Parents:</strong> {name(fresh)}
+          {second ? " and " + name(second) : ". Other parent unknown."}
+        </p>
+      )}
+      <button
+        ref={continueButton}
+        type="button"
+        className="primary"
+        disabled={!allowed}
+        onClick={() =>
+          confirm({
+            first: fresh,
+            second,
+            fromCouple: choice !== "existing" && !!second,
+          })
+        }
+      >
+        {reviewChild
+          ? "Confirm and save parents"
+          : "Confirm parents and continue"}
+      </button>
+    </section>
+  );
+}
+
+function ReviewParentButton({ person, version, open }) {
+  const id = person.parents[0].id;
+  const [parent, setParent] = useState(null);
+  useEffect(() => {
+    let active = true;
+    api("/persons/" + id)
+      .then((result) => {
+        if (active) setParent(result);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [id, version]);
+  return (
+    parent?.id === id &&
+    parent.families.some((f) => f.partner) && (
+      <button onClick={() => open(parent)}>Review other parent</button>
+    )
+  );
+}
+
+function ReviewParent({ person, parent, done, close }) {
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const saving = useRef(false);
+  async function confirm({ first, second }) {
+    if (saving.current) return;
+    saving.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      await api("/persons/" + person.id + "/parents", {
+        method: "PUT",
+        body: JSON.stringify({
+          parent_ids: [first.id, second.id],
+          expected_parent_ids: [first.id],
+        }),
+      });
+      done();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      saving.current = false;
+      setBusy(false);
+    }
+  }
+  return (
+    <Modal
+      title="Review other parent"
+      close={() => {
+        if (!saving.current) close();
+      }}
+    >
+      <div aria-busy={busy} inert={busy || undefined}>
+        <ParentChoice person={parent} reviewChild={person} confirm={confirm} />
+      </div>
+      {busy && <p role="status">Saving parents…</p>}
+      {error && (
+        <p role="alert" className="error">
+          {error}
+        </p>
+      )}
+    </Modal>
+  );
+}
+
+function PersonForm({
+  close,
+  saved,
+  focus,
+  edit,
+  relation,
+  person,
+  other,
+  parentFor,
+}) {
   const [values, setValues] = useState(
       edit || {
         first_name: "",
@@ -1059,24 +1324,36 @@ function PersonForm({ close, saved, focus, edit, relation, person, other }) {
     ),
     [mode, setMode] = useState("new"),
     [existing, setExisting] = useState(""),
-    [otherParent, setOtherParent] = useState(
-      person?.is_clan_head
-        ? person.families.find((f) => f.partner)?.partner.id || ""
-        : other || "",
-    ),
+    [parents, setParents] = useState(null),
+    [choosingParents, setChoosingParents] = useState(relation === "child"),
     [newParent, setNewParent] = useState(false),
-    [families, setFamilies] = useState(person?.families || []),
+    [createdParent, setCreatedParent] = useState(null),
+    saving = useRef(false),
     [error, setError] = useState(""),
     [duplicates, setDuplicates] = useState([]),
     [busy, setBusy] = useState(false);
+  const formHeading = useRef(null);
+  useEffect(() => {
+    if (relation === "child" && !choosingParents) formHeading.current?.focus();
+  }, [relation, choosingParents]);
   async function submit(allow = false) {
     setError("");
-    if (relation === "child" && !otherParent) {
-      setError("Choose the other parent, or select No other parent / Unknown.");
-      return;
-    }
+    if (saving.current || (relation === "child" && !parents)) return;
+    saving.current = true;
     setBusy(true);
     try {
+      const otherParent = parents?.second?.id;
+      if (relation === "child") {
+        const fresh = await api("/persons/" + person.id);
+        if (otherParent) await api("/persons/" + otherParent);
+        if (
+          parents.fromCouple &&
+          !fresh.families.some((f) => f.partner?.id === otherParent)
+        ) {
+          setChoosingParents(true);
+          throw Error("That couple changed. Please confirm the parents again.");
+        }
+      }
       if (mode === "existing") {
         if (!existing) throw Error("Select a family member.");
         if (relation === "spouse")
@@ -1093,7 +1370,8 @@ function PersonForm({ close, saved, focus, edit, relation, person, other }) {
             body: JSON.stringify({
               parent_id: relation === "parent" ? existing : person.id,
               child_id: relation === "parent" ? person.id : existing,
-              ...(relation === "child" && otherParent !== "single"
+              ...(relation === "child" ? { confirmed_parents: true } : {}),
+              ...(relation === "child" && otherParent
                 ? { other_parent_id: otherParent }
                 : {}),
             }),
@@ -1110,7 +1388,7 @@ function PersonForm({ close, saved, focus, edit, relation, person, other }) {
                   relation: {
                     type: relation,
                     person_id: person.id,
-                    ...(relation === "child" && otherParent !== "single"
+                    ...(relation === "child" && otherParent
                       ? { other_parent_id: otherParent }
                       : {}),
                   },
@@ -1124,6 +1402,7 @@ function PersonForm({ close, saved, focus, edit, relation, person, other }) {
       setError(e.message);
       setDuplicates(e.duplicates || []);
     } finally {
+      saving.current = false;
       setBusy(false);
     }
   }
@@ -1136,183 +1415,129 @@ function PersonForm({ close, saved, focus, edit, relation, person, other }) {
         : relation === "spouse"
           ? "Add a spouse / partner"
           : "Add a family member";
+  const parentNames = parents?.second
+    ? name(parents.first) + " and " + name(parents.second)
+    : name(person);
+  const childName = [
+    values.first_name,
+    values.middle_name,
+    values.last_name,
+    values.suffix,
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .trim();
+  const [existingPerson, setExistingPerson] = useState(null);
   return (
-    <Modal title={title} close={close}>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          submit();
-        }}
-      >
-        <p className="form-intro">
-          {relation ? (
-            <>
-              A new connection for <strong>{name(person)}</strong>.
-            </>
-          ) : (
-            "Add what you know. Names and birth date can be left blank and completed later. Gender is required."
-          )}
-        </p>
-        <p className="field-help">
-          Only gender is required. Leave any name or birthday you don’t know
-          blank.
-        </p>
-        {relation && (
-          <div className="segmented">
-            <button
-              type="button"
-              className={mode === "new" ? "chosen" : ""}
-              onClick={() => setMode("new")}
-            >
-              <Plus size={15} />
-              Add someone new
-            </button>
-            <button
-              type="button"
-              className={mode === "existing" ? "chosen" : ""}
-              onClick={() => setMode("existing")}
-            >
-              <LinkIcon size={15} />
-              Already in the tree
-            </button>
-          </div>
-        )}
-        {relation === "child" && person?.is_clan_head && (
-          <div className="parent-choice">
-            <strong>
-              Child of {name(person)} and{" "}
-              {name(person.families.find((f) => f.partner)?.partner)}
-            </strong>
-            <p>This child will automatically be added under both clan heads.</p>
-          </div>
-        )}
-        {relation === "child" && !person?.is_clan_head && (
-          <div className="parent-choice">
-            <label>
-              Who is the other parent? <span>*</span>
-              <select
-                required
-                value={otherParent}
-                onChange={(e) => {
-                  if (e.target.value === "new") {
-                    setNewParent(true);
-                  } else setOtherParent(e.target.value);
-                }}
-              >
-                <option value="" disabled>
-                  Choose the correct parent
-                </option>
-                {families
-                  .filter((f) => f.partner)
-                  .map((f) => (
-                    <option key={f.partner.id} value={f.partner.id}>
-                      {name(f.partner)}
-                    </option>
-                  ))}
-                <option value="single">No other parent / Unknown</option>
-                <option value="new">+ Add New Spouse/Parent</option>
-              </select>
-            </label>
-            <p>
-              {otherParent && otherParent !== "single"
-                ? `Parents: ${name(person)} and ${name(families.find((f) => f.partner?.id === otherParent)?.partner)}.`
-                : `${name(person)} will be recorded as a parent. Choose “No other parent / Unknown” if you’re unsure.`}
+    <Modal
+      title={parentFor ? "Add the other parent" : title}
+      close={() => {
+        if (!saving.current) close();
+      }}
+    >
+      {relation === "child" && choosingParents ? (
+        <ParentChoice
+          person={person}
+          preferred={parents ? parents.second?.id || "single" : other}
+          previous={parents?.fromCouple ? null : parents?.second}
+          createdParent={createdParent}
+          create={() => setNewParent(true)}
+          confirm={(choice) => {
+            setParents(choice);
+            setCreatedParent(null);
+            setChoosingParents(false);
+            setError("");
+          }}
+        />
+      ) : (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            submit();
+          }}
+        >
+          <p className="form-intro" ref={formHeading} tabIndex={-1}>
+            {relation ? (
+              <>
+                You are adding a relative of <strong>{name(person)}</strong>.
+              </>
+            ) : (
+              "Add what you know. Names and birth date can be left blank and completed later. Gender is required."
+            )}
+          </p>
+          {relation === "spouse" && (
+            <p className="field-help">
+              Adding a partner does not make them the parent of any existing
+              children.
             </p>
-          </div>
-        )}
-        {mode === "existing" ? (
-          <PersonPicker
-            value={existing}
-            onChange={setExisting}
-            exclude={[person.id]}
-          />
-        ) : (
-          <>
-            <div className="form-grid">
-              {[
-                ["first_name", "First name"],
-                ["last_name", "Last name"],
-              ].map(([key, label, required]) => (
-                <label key={key}>
-                  {label}
-                  {required && <span> *</span>}
-                  <input
-                    required={required}
-                    maxLength={key === "suffix" ? 30 : 100}
-                    value={values[key] || ""}
-                    onChange={(e) =>
-                      setValues({ ...values, [key]: e.target.value })
-                    }
-                  />
-                </label>
-              ))}
-              <label>
-                Birth date <span className="optional">optional</span>
-                <input
-                  type="date"
-                  min="0001-01-01"
-                  max={new Date().toISOString().slice(0, 10)}
-                  value={values.birth_date?.slice(0, 10) || ""}
-                  onChange={(e) =>
-                    setValues({ ...values, birth_date: e.target.value })
-                  }
-                />
-              </label>
-              <label>
-                Gender <span>*</span>
-                <select
-                  required
-                  value={values.gender}
-                  onChange={(e) =>
-                    setValues({ ...values, gender: e.target.value })
-                  }
-                >
-                  <option value="" disabled>
-                    Select gender
-                  </option>
-                  {["Male", "Female", "Other", "Unknown"].map((s) => (
-                    <option key={s}>{s}</option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Living status
-                <select
-                  aria-label="Living status"
-                  value={values.life_status || "Unknown"}
-                  onChange={(e) =>
-                    setValues({ ...values, life_status: e.target.value })
-                  }
-                >
-                  <option value="Unknown">Unknown / Not confirmed</option>
-                  <option value="Living">Living</option>
-                  <option value="Deceased">Deceased</option>
-                </select>
-              </label>
+          )}
+          {parentFor && (
+            <p className="field-help">
+              Save this person to the tree, then confirm them as the other
+              parent of the child you are adding with {name(parentFor)}.
+            </p>
+          )}
+          <p className="field-help">
+            Only gender is required. Leave any name or birthday you don’t know
+            blank.
+          </p>
+          {relation && (
+            <div className="segmented">
+              <button
+                type="button"
+                className={mode === "new" ? "chosen" : ""}
+                onClick={() => setMode("new")}
+              >
+                <Plus size={15} />
+                Add someone new
+              </button>
+              <button
+                type="button"
+                className={mode === "existing" ? "chosen" : ""}
+                onClick={() => setMode("existing")}
+              >
+                <LinkIcon size={15} />
+                Already in the tree
+              </button>
             </div>
-            <details
-              className="optional-details"
-              open={
-                (edit &&
-                  (!!values.notes ||
-                    !!values.middle_name ||
-                    !!values.suffix ||
-                    !!values.birth_place ||
-                    !!values.current_location)) ||
-                undefined
-              }
-            >
-              <summary>
-                More details <span>optional</span>
-              </summary>
+          )}
+          {relation === "child" && (
+            <div className="parent-choice">
+              <strong>Parents: {parentNames}</strong>
+              {!parents?.second && <p>Other parent unknown</p>}
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setChoosingParents(true)}
+              >
+                Change parents
+              </button>
+            </div>
+          )}
+          {mode === "existing" ? (
+            <PersonPicker
+              value={existing}
+              onChange={(id, member) => {
+                setExisting(id);
+                setExistingPerson(member);
+              }}
+              exclude={[
+                person.id,
+                ...(parents?.second ? [parents.second.id] : []),
+              ]}
+            />
+          ) : (
+            <>
               <div className="form-grid">
                 {[
-                  ["middle_name", "Middle name"],
-                  ["suffix", "Suffix (for example, Jr.)"],
-                ].map(([key, label]) => (
+                  ["first_name", "First name"],
+                  ["last_name", "Last name"],
+                ].map(([key, label, required]) => (
                   <label key={key}>
                     {label}
+                    {required && <span> *</span>}
                     <input
+                      required={required}
                       maxLength={key === "suffix" ? 30 : 100}
                       value={values[key] || ""}
                       onChange={(e) =>
@@ -1322,98 +1547,191 @@ function PersonForm({ close, saved, focus, edit, relation, person, other }) {
                   </label>
                 ))}
                 <label>
-                  Birth place
+                  Birth date <span className="optional">optional</span>
                   <input
-                    maxLength={200}
-                    value={values.birth_place || ""}
+                    type="date"
+                    min="0001-01-01"
+                    max={new Date().toISOString().slice(0, 10)}
+                    value={values.birth_date?.slice(0, 10) || ""}
                     onChange={(e) =>
-                      setValues({ ...values, birth_place: e.target.value })
+                      setValues({ ...values, birth_date: e.target.value })
                     }
                   />
                 </label>
                 <label>
-                  Current location
-                  <input
-                    maxLength={200}
-                    value={values.current_location || ""}
+                  Gender <span>*</span>
+                  <select
+                    required
+                    value={values.gender}
                     onChange={(e) =>
-                      setValues({ ...values, current_location: e.target.value })
+                      setValues({ ...values, gender: e.target.value })
+                    }
+                  >
+                    <option value="" disabled>
+                      Select gender
+                    </option>
+                    {["Male", "Female", "Other", "Unknown"].map((s) => (
+                      <option key={s}>{s}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Living status
+                  <select
+                    aria-label="Living status"
+                    value={values.life_status || "Unknown"}
+                    onChange={(e) =>
+                      setValues({ ...values, life_status: e.target.value })
+                    }
+                  >
+                    <option value="Unknown">Unknown / Not confirmed</option>
+                    <option value="Living">Living</option>
+                    <option value="Deceased">Deceased</option>
+                  </select>
+                </label>
+              </div>
+              <details
+                className="optional-details"
+                open={
+                  (edit &&
+                    (!!values.notes ||
+                      !!values.middle_name ||
+                      !!values.suffix ||
+                      !!values.birth_place ||
+                      !!values.current_location)) ||
+                  undefined
+                }
+              >
+                <summary>
+                  More details <span>optional</span>
+                </summary>
+                <div className="form-grid">
+                  {[
+                    ["middle_name", "Middle name"],
+                    ["suffix", "Suffix (for example, Jr.)"],
+                  ].map(([key, label]) => (
+                    <label key={key}>
+                      {label}
+                      <input
+                        maxLength={key === "suffix" ? 30 : 100}
+                        value={values[key] || ""}
+                        onChange={(e) =>
+                          setValues({ ...values, [key]: e.target.value })
+                        }
+                      />
+                    </label>
+                  ))}
+                  <label>
+                    Birth place
+                    <input
+                      maxLength={200}
+                      value={values.birth_place || ""}
+                      onChange={(e) =>
+                        setValues({ ...values, birth_place: e.target.value })
+                      }
+                    />
+                  </label>
+                  <label>
+                    Current location
+                    <input
+                      maxLength={200}
+                      value={values.current_location || ""}
+                      onChange={(e) =>
+                        setValues({
+                          ...values,
+                          current_location: e.target.value,
+                        })
+                      }
+                    />
+                  </label>
+                </div>
+                <label>
+                  Notes <span className="optional">optional</span>
+                  <textarea
+                    rows={3}
+                    maxLength={5000}
+                    placeholder="A memory, a story, a little more about them…"
+                    value={values.notes || ""}
+                    onChange={(e) =>
+                      setValues({ ...values, notes: e.target.value })
                     }
                   />
                 </label>
-              </div>
-              <label>
-                Notes <span className="optional">optional</span>
-                <textarea
-                  rows={3}
-                  maxLength={5000}
-                  placeholder="A memory, a story, a little more about them…"
-                  value={values.notes || ""}
-                  onChange={(e) =>
-                    setValues({ ...values, notes: e.target.value })
-                  }
-                />
-              </label>
-            </details>
-          </>
-        )}
-        {error && (
-          <p className="error" role="alert">
-            {error}
-          </p>
-        )}
-        {duplicates.length > 0 && (
-          <div className="duplicates">
-            <h3>Possible Existing Family Member</h3>
-            {duplicates.map((d) => (
-              <div key={d.id}>
-                <strong>{name(d)}</strong>
-                <p>
-                  {date(d.birth_date)} · Parents:{" "}
-                  {d.parents?.map(name).join(" & ") || "Not recorded"}
-                </p>
-                <button type="button" onClick={() => focus(d.id)}>
-                  View Existing Person
-                </button>
-              </div>
-            ))}
-            <button type="button" disabled={busy} onClick={() => submit(true)}>
-              Continue Anyway
+              </details>
+            </>
+          )}
+          {error && (
+            <p className="error" role="alert">
+              {error}
+            </p>
+          )}
+          {duplicates.length > 0 && (
+            <div className="duplicates">
+              <h3>Possible Existing Family Member</h3>
+              {duplicates.map((d) => (
+                <div key={d.id}>
+                  <strong>{name(d)}</strong>
+                  <p>
+                    {date(d.birth_date)} · Parents:{" "}
+                    {d.parents?.map(name).join(" & ") || "Not recorded"}
+                  </p>
+                  <button type="button" onClick={() => focus(d.id)}>
+                    View Existing Person
+                  </button>
+                </div>
+              ))}
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => submit(true)}
+              >
+                Continue Anyway
+              </button>
+            </div>
+          )}
+          {relation === "child" && (
+            <p className="parent-summary">
+              Add{" "}
+              <strong>
+                {mode === "existing"
+                  ? existingPerson
+                    ? name(existingPerson)
+                    : "the selected member"
+                  : childName || "this child"}
+              </strong>{" "}
+              as the child of <strong>{parentNames}</strong>.
+            </p>
+          )}
+          <div className="form-footer">
+            <button type="button" onClick={close}>
+              Cancel
+            </button>
+            <button className="primary" disabled={busy}>
+              {busy
+                ? "Saving…"
+                : edit
+                  ? "Save changes"
+                  : mode === "existing"
+                    ? "Connect member"
+                    : "Add family member"}
+              <Check size={16} />
             </button>
           </div>
-        )}
-        <div className="form-footer">
-          <button type="button" onClick={close}>
-            Cancel
-          </button>
-          <button className="primary" disabled={busy}>
-            {busy
-              ? "Saving…"
-              : edit
-                ? "Save changes"
-                : mode === "existing"
-                  ? "Connect member"
-                  : "Add family member"}
-            <Check size={16} />
-          </button>
-        </div>
-      </form>
+        </form>
+      )}
+      {choosingParents && error && (
+        <p role="alert" className="error">
+          {error}
+        </p>
+      )}
       {newParent && (
         <PersonForm
-          relation="spouse"
-          person={person}
+          parentFor={person}
           close={() => setNewParent(false)}
           focus={focus}
-          saved={async (result) => {
-            try {
-              const updated = await api("/persons/" + person.id);
-              setFamilies(updated.families);
-              setOtherParent(result.id === person.id ? "" : result.id);
-              setNewParent(false);
-            } catch (e) {
-              setError(e.message);
-              setNewParent(false);
-            }
+          saved={(result) => {
+            setCreatedParent(result);
+            setNewParent(false);
           }}
         />
       )}

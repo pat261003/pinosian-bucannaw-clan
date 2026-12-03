@@ -643,3 +643,35 @@ test("entry order, automatic birthdays, manual order, stale edits and union cons
     await isolated.close();
   }
 });
+
+test("confirmed parent links reject stale or different parents without moving the child", async () => {
+  const create = async (first_name) =>
+    (
+      await request(app)
+        .post("/api/persons")
+        .send({ first_name, gender: "Unknown" })
+        .expect(201)
+    ).body.id;
+  const first = await create("Confirmed first parent");
+  const second = await create("Confirmed second parent");
+  const other = await create("Different parent");
+  const child = await create("Confirmed link child");
+  const link = (parent_id, other_parent_id, confirmed_parents) =>
+    request(app)
+      .post("/api/relationships/parent-child")
+      .send({ child_id: child, parent_id, other_parent_id, confirmed_parents });
+  await link(first).expect(201);
+  await link(other, undefined, true).expect(409);
+  await request(app)
+    .put("/api/persons/" + child + "/parents")
+    .send({ parent_ids: [other, second], expected_parent_ids: [other] })
+    .expect(409);
+  await link(first, second, true).expect(201);
+  const read = await request(app)
+    .get("/api/persons/" + child + "/parents")
+    .expect(200);
+  assert.deepEqual(
+    new Set(read.body.map((p) => p.id)),
+    new Set([first, second]),
+  );
+});

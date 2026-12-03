@@ -6,7 +6,10 @@ import { embeddedDatabase, migrate } from "../server/src/db.js";
 import { createApp } from "../server/src/app.js";
 const db = embeddedDatabase(new PGlite());
 await migrate(db);
-const server = createApp(db).listen(3002, "127.0.0.1");
+const server = createApp(db, { requestsPerMinute: 2000 }).listen(
+  3002,
+  "127.0.0.1",
+);
 const vite = await createServer({
   root: "client",
   configFile: "client/vite.config.js",
@@ -95,6 +98,9 @@ try {
     .getByRole("button", { name: "Child Their son or daughter" })
     .click();
   const form = page.getByRole("dialog");
+  await form
+    .getByRole("button", { name: "Confirm parents and continue" })
+    .click();
   await expect(form.getByLabel("First name")).not.toHaveAttribute("required");
   await expect(form.getByLabel("Last name")).not.toHaveAttribute("required");
   await expect(form.getByLabel("Birth date")).not.toHaveAttribute("required");
@@ -104,7 +110,7 @@ try {
   await expect(form.getByLabel("Birth place")).toBeVisible();
   await form.getByLabel("Birth place").fill("Family hometown");
   await expect(form.getByLabel("Who is the other parent?")).toHaveCount(0);
-  await expect(form).toContainText("Child of Pinosian and Bucannaw");
+  await expect(form).toContainText("Parents: Pinosian and Bucannaw");
   await expect(
     page
       .locator(".relative-actions")
@@ -404,6 +410,187 @@ try {
     fullPage: true,
   });
   expect(errors).toEqual([]);
+  const primary = await addFixture("Couple Test Parent", {
+    type: "child",
+    person_id: heads[0].id,
+  });
+  const partner = await addFixture("Couple Test Partner", {
+    type: "spouse",
+    person_id: primary.id,
+  });
+  const searchFor = async (browserPage, label) => {
+    await browserPage
+      .getByRole("textbox", { name: "Search family members" })
+      .fill(label);
+    await browserPage
+      .locator(".member-card")
+      .filter({ hasText: label })
+      .click();
+    await expect(browserPage.locator(".person-detail h2")).toHaveText(label);
+  };
+  const startChild = async () => {
+    await phone
+      .locator(".relative-actions")
+      .getByRole("button", { name: "Child", exact: true })
+      .tap();
+    return phone.getByRole("dialog", { name: "Add a child", exact: true });
+  };
+  await phone.reload();
+  await searchFor(phone, "Couple Test Partner");
+  let childForm = await startChild();
+  await expect(
+    childForm.getByRole("radio", {
+      name: "Couple Test Partner and Couple Test Parent",
+    }),
+  ).toBeChecked();
+  await childForm
+    .getByRole("button", { name: "Confirm parents and continue" })
+    .tap();
+  await childForm.getByLabel("First name").fill("Confirmed Couple Child");
+  await childForm.getByLabel("Gender").selectOption("Unknown");
+  await childForm.getByRole("button", { name: "Change parents" }).tap();
+  await childForm
+    .getByRole("button", { name: "Confirm parents and continue" })
+    .tap();
+  await expect(childForm.getByLabel("First name")).toHaveValue(
+    "Confirmed Couple Child",
+  );
+  await childForm
+    .getByRole("button", { name: "Add family member", exact: true })
+    .tap();
+  await expect(phone.locator(".person-detail h2")).toHaveText(
+    "Confirmed Couple Child",
+  );
+  await expect(phone.locator(".parent-row")).toHaveCount(2);
+  for (const parent of [primary, partner]) {
+    const response = await page.request.get(
+      "http://127.0.0.1:3002/api/print?root=" + parent.id + "&scope=immediate",
+    );
+    expect(
+      (await response.json()).people.some(
+        (p) => p.full_name === "Confirmed Couple Child",
+      ),
+    ).toBe(true);
+  }
+  await addFixture("Another Partner", {
+    type: "spouse",
+    person_id: primary.id,
+  });
+  await searchFor(phone, "Couple Test Parent");
+  childForm = await startChild();
+  await expect(
+    childForm.getByRole("button", { name: "Confirm parents and continue" }),
+  ).toBeDisabled();
+  await childForm
+    .getByRole("radio", {
+      name: "Couple Test Parent only. Other parent unknown.",
+    })
+    .check();
+  await childForm
+    .getByRole("button", { name: "Confirm parents and continue" })
+    .tap();
+  await childForm.getByLabel("First name").fill("Review This Child");
+  await childForm.getByLabel("Gender").selectOption("Unknown");
+  await childForm
+    .getByRole("button", { name: "Add family member", exact: true })
+    .tap();
+  await phone
+    .getByRole("button", { name: "Review other parent", exact: true })
+    .tap();
+  const review = phone.getByRole("dialog", {
+    name: "Review other parent",
+    exact: true,
+  });
+  await expect(review).toBeVisible();
+  await expect(
+    review.getByRole("radio", {
+      name: "Couple Test Parent and Another Partner",
+    }),
+  ).toBeVisible();
+  await review
+    .getByRole("radio", { name: "Couple Test Parent and Another Partner" })
+    .check();
+  await review.getByRole("button", { name: "Confirm and save parents" }).tap();
+  await expect(phone.locator(".parent-row")).toHaveCount(2);
+  await expect(
+    phone.locator(".parent-row").filter({ hasText: "Another Partner" }),
+  ).toBeVisible();
+  const anchorName = "Wide " + "LongName".repeat(11);
+  const unlinked = await addFixture("Existing Child To Link");
+  await searchFor(phone, "Couple Test Parent");
+  childForm = await startChild();
+  await childForm
+    .getByRole("radio", { name: "Couple Test Parent and Another Partner" })
+    .check();
+  await childForm
+    .getByRole("button", { name: "Confirm parents and continue" })
+    .tap();
+  await childForm.getByRole("button", { name: "Already in the tree" }).tap();
+  await childForm
+    .getByPlaceholder("Search by name")
+    .fill("Existing Child To Link");
+  await childForm.getByRole("button", { name: /Existing Child To Link/ }).tap();
+  await childForm.getByRole("button", { name: "Connect member" }).tap();
+  await expect(childForm).toHaveCount(0);
+  const parentsResponse = await page.request.get(
+    "http://127.0.0.1:3002/api/persons/" + unlinked.id + "/parents",
+  );
+  expect((await parentsResponse.json()).map((p) => p.full_name).sort()).toEqual(
+    ["Another Partner", "Couple Test Parent"],
+  );
+  await addFixture(anchorName, { type: "child", person_id: heads[0].id });
+  await searchFor(phone, "A youngest");
+  childForm = await startChild();
+  await childForm
+    .getByRole("button", { name: "Add a new person as the other parent" })
+    .tap();
+  const otherForm = phone.getByRole("dialog", { name: "Add the other parent" });
+  await otherForm
+    .getByLabel("First name")
+    .fill("New Parent With No Prior Link");
+  await otherForm.getByLabel("Gender").selectOption("Unknown");
+  await otherForm
+    .getByRole("button", { name: "Add family member", exact: true })
+    .tap();
+  await expect(childForm.locator(".parent-summary")).toContainText(
+    "New Parent With No Prior Link",
+  );
+  await childForm
+    .getByRole("button", { name: "Confirm parents and continue" })
+    .tap();
+  await childForm.getByLabel("First name").fill("Child With New Parent");
+  await childForm.getByLabel("Gender").selectOption("Unknown");
+  await childForm
+    .getByRole("button", { name: "Add family member", exact: true })
+    .tap();
+  await expect(
+    phone
+      .locator(".parent-row")
+      .filter({ hasText: "New Parent With No Prior Link" }),
+  ).toBeVisible();
+  for (const [width, height] of [
+    [320, 720],
+    [390, 844],
+    [768, 1024],
+    [1024, 650],
+    [1440, 900],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await searchFor(page, anchorName);
+    for (const style of ["outline", "generations"]) {
+      await page
+        .getByLabel("Tree display", { exact: true })
+        .selectOption(style);
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      ).toBe(true);
+      await expect(
+        page.getByRole("button", { name: "See their details" }),
+      ).toBeVisible();
+    }
+  }
   // An unattended foreground tab must stop spending database compute.
   await page.clock.install();
   let revisionRequests = 0;

@@ -14,7 +14,7 @@ import {
   addParents,
   ensurePerson,
 } from "./model.js";
-export function createApp(db) {
+export function createApp(db, { requestsPerMinute = 240 } = {}) {
   const app = express();
   app.set("trust proxy", 1);
   app.use(helmet());
@@ -40,9 +40,12 @@ export function createApp(db) {
     "/api",
     rateLimit({
       windowMs: 60000,
-      limit: 240,
+      limit: requestsPerMinute,
       standardHeaders: "draft-8",
       legacyHeaders: false,
+      message: {
+        error: "Too many requests. Please wait a moment and try again.",
+      },
     }),
   );
   // Process liveness only: platform probes must not prevent Neon from sleeping.
@@ -284,8 +287,11 @@ export function createApp(db) {
   });
   app.put("/api/persons/:id/parents", async (req, res) => {
     const child = idSchema.parse(req.params.id),
-      { parent_ids } = z
-        .object({ parent_ids: z.array(idSchema).min(1).max(2) })
+      { parent_ids, expected_parent_ids } = z
+        .object({
+          parent_ids: z.array(idSchema).min(1).max(2),
+          expected_parent_ids: z.array(idSchema).max(2).optional(),
+        })
         .parse(req.body);
     await db.transaction(async (c) => {
       await ensurePerson(c, child);
@@ -294,6 +300,21 @@ export function createApp(db) {
           .rows.length
       )
         fail("The clan heads cannot be moved to another family.", 409);
+      if (expected_parent_ids) {
+        const { rows } = await c.query(
+          "SELECT parent_id FROM parent_child_relationships WHERE child_id=$1",
+          [child],
+        );
+        if (
+          rows.length !== expected_parent_ids.length ||
+          rows.some((row) => !expected_parent_ids.includes(row.parent_id))
+        ) {
+          fail(
+            "This child's parents changed. Close this window and review the updated family.",
+            409,
+          );
+        }
+      }
       await c.query(
         "DELETE FROM parent_child_relationships WHERE child_id=$1",
         [child],
@@ -379,14 +400,17 @@ export function createApp(db) {
         parent_id: idSchema,
         child_id: idSchema,
         other_parent_id: idSchema.optional(),
+        confirmed_parents: z.boolean().optional(),
       })
       .parse(req.body);
     res.status(201).json(
       await db.transaction(async (c) => {
-        await addParents(c, b.child_id, [
-          b.parent_id,
-          ...(b.other_parent_id ? [b.other_parent_id] : []),
-        ]);
+        await addParents(
+          c,
+          b.child_id,
+          [b.parent_id, ...(b.other_parent_id ? [b.other_parent_id] : [])],
+          { confirmed: b.confirmed_parents },
+        );
         return { ok: true };
       }),
     );

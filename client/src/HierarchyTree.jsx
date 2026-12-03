@@ -1,3 +1,4 @@
+import LifeStatus from "./LifeStatus.jsx";
 import { createPortal } from "react-dom";
 import React, { useState, useEffect, useRef } from "react";
 import {
@@ -27,6 +28,7 @@ export default function HierarchyTree({
   version,
   api,
   focus,
+  addChild,
 }) {
   if (!root)
     return <p className="field-help">No clan heads have been recorded.</p>;
@@ -37,6 +39,7 @@ export default function HierarchyTree({
     version,
     api,
     focus,
+    addChild,
     depth: 0,
     path: [],
     outline: style === "outline",
@@ -101,13 +104,14 @@ function PersonButton({ person, focus, selected, outline }) {
       }
       onClick={() => focus(person.id)}
       aria-label={"View " + name(person)}
+      aria-description={
+        person.life_status && person.life_status !== "Unknown"
+          ? person.life_status
+          : "Status unknown"
+      }
     >
       <strong>{name(person)}</strong>
-      <span className="life-status">
-        {!person.life_status || person.life_status === "Unknown"
-          ? "Status unknown"
-          : person.life_status}
-      </span>
+      <LifeStatus status={person.life_status} />
       {!outline && (
         <span>
           {person.birth_date?.slice(0, 4) || "Birth date unknown"} ·{" "}
@@ -261,19 +265,32 @@ function HierarchyFamily(props) {
         {depth === 0 ? (
           "Children of both clan heads"
         ) : family.partner ? (
-          <span>
-            Children with{" "}
-            <button onClick={() => props.focus(family.partner.id)}>
-              {name(family.partner)}
-            </button>
-          </span>
+          <div className="family-couple" aria-label="Parents">
+            <PersonButton
+              person={detail}
+              {...{ focus: props.focus, selected: props.selected, outline }}
+            />
+            <Heart size={16} aria-hidden="true" />
+            <PersonButton
+              person={family.partner}
+              {...{ focus: props.focus, selected: props.selected, outline }}
+            />
+          </div>
         ) : (
-          "Children · other parent unknown"
+          <>Children of {name(detail)} — other parent unknown</>
         )}
         <small>
           {family.child_count} {family.child_count === 1 ? "child" : "children"}
         </small>
       </div>
+      {props.addChild && (
+        <button
+          className="family-add-child"
+          onClick={() => props.addChild(detail, family.partner?.id || "single")}
+        >
+          {family.partner ? "Add child to this couple" : "Add child"}
+        </button>
+      )}
       {family.child_count > 1 && (
         <button
           className="arrange-button"
