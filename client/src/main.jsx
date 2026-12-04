@@ -733,19 +733,6 @@ function App() {
                         })
                       }
                     />
-                    <div className="canvas-legend">
-                      <span>
-                        <i /> Parent & child
-                      </span>
-                      <span>
-                        <i className="partner-line" /> Partnership
-                      </span>
-                      <small>
-                        {treeStyle === "outline"
-                          ? "Open arrows to explore"
-                          : "Drag to explore · Pinch to zoom"}
-                      </small>
-                    </div>
                   </>
                 ) : (
                   <div className="loading">Loading this family…</div>

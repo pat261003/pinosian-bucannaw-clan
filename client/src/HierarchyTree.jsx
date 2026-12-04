@@ -53,16 +53,21 @@ export default function HierarchyTree({
     outline: style === "outline",
   };
   return (
-    <section className="hierarchy-view">
-      <p className="hierarchy-help">
-        {style === "outline"
-          ? "Open the arrows to see children, then their children. Select a name to view or edit that person."
-          : "Tap arrows to show children. Tap a name for details. Drag to move the tree; pinch or use + and − to zoom."}
-      </p>
+    <section
+      className={
+        "hierarchy-view" + (style === "outline" ? "" : " hierarchy-visual")
+      }
+    >
       {style === "outline" ? (
-        <div className="outline-scroll">
-          <HierarchyPerson key={root.id} {...props} />
-        </div>
+        <>
+          <p className="hierarchy-help">
+            Open the arrows to see children, then their children. Select a name
+            to view or edit that person.
+          </p>
+          <div className="outline-scroll">
+            <HierarchyPerson key={root.id} {...props} />
+          </div>
+        </>
       ) : (
         <TransformWrapper
           initialScale={0.75}
@@ -75,13 +80,32 @@ export default function HierarchyTree({
           doubleClick={{ disabled: true }}
           panning={{ excluded: ["button"] }}
         >
-          <HierarchyControls />
+          <div className="visual-tree-bar">
+            <div className="visual-tree-title">
+              <strong>
+                {root.is_clan_head ? "Pinosian and Bucannaw" : name(root)}
+              </strong>
+              <span>
+                {root.is_clan_head ? "Founding family" : "Family branch"}
+              </span>
+            </div>
+            <HierarchyControls />
+          </div>
           <TransformComponent
             wrapperClass="canvas hierarchy-canvas"
             contentClass="canvas-content hierarchy-content"
           >
             <HierarchyPerson key={root.id} {...props} />
           </TransformComponent>
+          <div className="visual-tree-footer">
+            <span>
+              <i aria-hidden="true" /> Parent and child
+            </span>
+            <span>
+              <Heart size={14} aria-hidden="true" /> Partners
+            </span>
+            <small>Drag to move · Pinch or use + and − to zoom</small>
+          </div>
         </TransformWrapper>
       )}
     </section>
@@ -90,7 +114,11 @@ export default function HierarchyTree({
 function HierarchyControls() {
   const { zoomIn, zoomOut, resetTransform } = useControls();
   return (
-    <div className="hierarchy-zoom">
+    <div
+      className="hierarchy-zoom"
+      role="group"
+      aria-label="Tree zoom controls"
+    >
       <button aria-label="Zoom in" onClick={() => zoomIn(0.5, 0)}>
         <Plus size={18} />
       </button>
@@ -106,6 +134,7 @@ function HierarchyControls() {
 function PersonButton({ person, focus, selected, outline }) {
   return (
     <button
+      data-founder={person.is_clan_head || person.is_clan_founder || undefined}
       className={
         (outline ? "outline-name" : "tree-node") +
         (person.id === selected ? " current" : "")
@@ -118,7 +147,16 @@ function PersonButton({ person, focus, selected, outline }) {
           : "Status unknown"
       }
     >
-      <strong>{name(person)}</strong>
+      <strong>
+        {name(person)
+          .split(/(?=\()/)
+          .map((part, i) => (
+            <React.Fragment key={i}>
+              {i > 0 && <wbr />}
+              {part}
+            </React.Fragment>
+          ))}
+      </strong>
       <LifeStatus status={person.life_status} />
       {!outline && (
         <span>
@@ -206,7 +244,9 @@ function HierarchyPerson(props) {
             />
             {headPartner && (
               <>
-                <Heart size={15} />
+                <span className="couple-join" aria-hidden="true">
+                  <Heart size={15} />
+                </span>
                 <PersonButton
                   person={headPartner}
                   {...{ focus, selected, outline }}
@@ -297,7 +337,9 @@ function HierarchyFamily(props) {
               person={detail}
               {...{ focus: props.focus, selected: props.selected, outline }}
             />
-            <Heart size={16} aria-hidden="true" />
+            <span className="couple-join" aria-hidden="true">
+              <Heart size={15} />
+            </span>
             <PersonButton
               person={family.partner}
               {...{ focus: props.focus, selected: props.selected, outline }}

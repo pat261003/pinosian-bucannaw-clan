@@ -989,6 +989,10 @@ try {
     exact: true,
   });
   await expectContained(wideTree.locator(".modal-head"), "button");
+  await expectContained(wideTree.locator(".visual-tree-bar"), "button");
+  await expect(wideTree.locator(".visual-tree-footer")).toContainText(
+    "Parent and child",
+  );
   expect(
     (await wideTree.locator(".hierarchy-canvas").boundingBox()).height,
   ).toBeGreaterThan(120);
@@ -1001,6 +1005,20 @@ try {
     "column",
   );
   await expectContained(phone.locator(".toolbar"), "button,input");
+  await phone.setViewportSize({ width: 320, height: 700 });
+  await phone
+    .getByRole("button", { name: "Back to clan heads", exact: true })
+    .tap();
+  await expect(phone.locator(".person-detail h2")).toHaveText("Pinosian");
+  await switchTree(phone, "generations");
+  const foundingPair = phone
+    .locator(".hierarchy-canvas .hierarchy-person-pair")
+    .first();
+  await expect(foundingPair.getByRole("button")).toHaveCount(2);
+  const canvas = await phone.locator(".hierarchy-canvas").boundingBox();
+  const pair = await foundingPair.boundingBox();
+  expect(pair.x).toBeGreaterThanOrEqual(canvas.x);
+  expect(pair.x + pair.width).toBeLessThanOrEqual(canvas.x + canvas.width);
 
   // An unattended foreground tab must stop spending database compute.
   await page.clock.install();
