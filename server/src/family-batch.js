@@ -10,20 +10,22 @@ import {
 } from "./model.js";
 
 const typedName = z.string().trim().min(1).max(333);
+const hasName = (person) =>
+  !!(
+    person.first_name ||
+    person.middle_name ||
+    person.last_name ||
+    person.suffix
+  );
 const draft = personSchema
   .pick({ first_name: true, middle_name: true, last_name: true, suffix: true })
-  .refine(
-    (person) =>
-      !!(
-        person.first_name ||
-        person.middle_name ||
-        person.last_name ||
-        person.suffix
-      ),
-    "Enter a name.",
-  );
+  .refine(hasName, "Enter a name.");
+const existingMember = z.object({
+  action: z.literal("existing"),
+  id: idSchema,
+});
 const member = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("existing"), id: idSchema }),
+  existingMember,
   z.object({
     action: z.literal("new"),
     person: draft,
@@ -39,7 +41,19 @@ const updateName = z.object({
 const batchSchema = z.object({
   parents: z.array(member).min(1).max(2),
   children: z
-    .array(z.union([member, updateName]))
+    .array(
+      z.discriminatedUnion("action", [
+        existingMember,
+        updateName,
+        z.object({
+          action: z.literal("new"),
+          person: personSchema
+            .extend({ gender: personSchema.shape.gender.default("Unknown") })
+            .refine(hasName, "Enter a name."),
+          confirmed_distinct: z.boolean().default(false),
+        }),
+      ]),
+    )
     .min(1)
     .max(30),
 });
@@ -49,6 +63,8 @@ const display = (person) => ({
   id: person.id,
   full_name: person.full_name,
   birth_date: person.birth_date,
+  gender: person.gender,
+  life_status: person.life_status,
   is_clan_founder: person.is_clan_founder,
   visible_clan_ids: person.visible_clan_ids,
 });
@@ -123,9 +139,9 @@ export async function saveFamilyBatch(db, body) {
         409,
       );
     const created = await createPerson(db, {
-      ...row.person,
       gender: "Unknown",
       life_status: "Unknown",
+      ...row.person,
       // The batch has already compared complete names, including suffixes.
       allow_duplicate: true,
     });

@@ -935,11 +935,33 @@ test("family batches reuse people, separate partners and roll back invalid rows"
     const next = (
       await save(
         [use(one.children[1].id), create("Next Batch Partner")],
-        [create("Next Batch Child")],
+        [
+          {
+            ...create("Next Batch Child"),
+            person: {
+              first_name: "Next Batch Child",
+              gender: "Female",
+              birth_date: "2000-02-29",
+              life_status: "Living",
+              birth_place: "Test birthplace",
+              current_location: "Test location",
+              notes: "Test notes",
+            },
+          },
+        ],
       ).expect(201)
     ).body;
     assert.equal(next.parent_id, one.children[1].id);
     assert.equal(next.children[0].full_name, "Next Batch Child");
+    const nextChild = (
+      await api.get("/api/persons/" + next.children[0].id).expect(200)
+    ).body;
+    assert.equal(nextChild.gender, "Female");
+    assert.equal(nextChild.birth_date, "2000-02-29");
+    assert.equal(nextChild.life_status, "Living");
+    assert.equal(nextChild.birth_place, "Test birthplace");
+    assert.equal(nextChild.current_location, "Test location");
+    assert.equal(nextChild.notes, "Test notes");
     const already = (
       await save(
         one.parents.map((p) => use(p.id)),
