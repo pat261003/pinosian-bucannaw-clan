@@ -150,6 +150,7 @@ export default function FamilyBatch({
   const [unknown, setUnknown] = useState(single || person.is_clan_founder);
   const [review, setReview] = useState(null);
   const [result, setResult] = useState(null);
+  const [nextChildId, setNextChildId] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [correcting, setCorrecting] = useState(null);
@@ -292,6 +293,7 @@ export default function FamilyBatch({
         }),
       });
       setResult(saved);
+      setNextChildId(saved.children?.length === 1 ? saved.children[0].id : "");
       onSaved(saved);
     } catch (e) {
       setError(e.message);
@@ -308,7 +310,7 @@ export default function FamilyBatch({
       setError(e.message);
     }
   }
-  function another(parent) {
+  function startWithParent(parent) {
     setStarter(parent);
     setPrefill([parent]);
     setParentText(fullName(parent));
@@ -316,6 +318,8 @@ export default function FamilyBatch({
     setUnknown(false);
     setReview(null);
     setResult(null);
+    setNextChildId("");
+    setError("");
   }
   function back() {
     setParentText(review.parents.map(labelOf).join("\n"));
@@ -343,6 +347,40 @@ export default function FamilyBatch({
             <button className="primary" onClick={() => viewGroup(result)}>
               View family group
             </button>
+            {result.children?.length > 0 && (
+              <>
+                <h3>Continue to the next generation</h3>
+                <p>
+                  Choose a child from this batch to enter their partner and
+                  children.
+                </p>
+                <label>
+                  Child to continue with
+                  <select
+                    value={nextChildId}
+                    onChange={(event) => setNextChildId(event.target.value)}
+                  >
+                    <option value="">Choose a child</option>
+                    {result.children.map((child, index) => (
+                      <option key={child.id} value={child.id}>
+                        {index + 1}. {fullName(child)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  disabled={!nextChildId}
+                  onClick={() =>
+                    startWithParent(
+                      result.children.find((child) => child.id === nextChildId),
+                    )
+                  }
+                >
+                  Continue with this child
+                </button>
+              </>
+            )}
             {!locked && (
               <>
                 <h3>Add children with another partner</h3>
@@ -350,7 +388,7 @@ export default function FamilyBatch({
                   <button
                     type="button"
                     key={parent.id}
-                    onClick={() => another(parent)}
+                    onClick={() => startWithParent(parent)}
                   >
                     Keep {fullName(parent)} as a parent
                   </button>
@@ -457,6 +495,9 @@ export default function FamilyBatch({
               checkNames();
             }}
           >
+            <h3 ref={heading} tabIndex={-1}>
+              Enter family for {fullName(starter)}
+            </h3>
             <label>
               Parents
               <textarea

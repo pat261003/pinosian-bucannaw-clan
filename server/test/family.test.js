@@ -930,6 +930,16 @@ test("family batches reuse people, separate partners and roll back invalid rows"
     assert.equal(one.added, 1);
     assert.equal(one.linked, 1);
     assert.equal(one.parent_id, anchor.id);
+    assert.equal(one.children[0].id, existing.id);
+    assert.equal(one.children[1].full_name, "New Sibling");
+    const next = (
+      await save(
+        [use(one.children[1].id), create("Next Batch Partner")],
+        [create("Next Batch Child")],
+      ).expect(201)
+    ).body;
+    assert.equal(next.parent_id, one.children[1].id);
+    assert.equal(next.children[0].full_name, "Next Batch Child");
     const already = (
       await save(
         one.parents.map((p) => use(p.id)),
@@ -937,6 +947,7 @@ test("family batches reuse people, separate partners and roll back invalid rows"
       ).expect(201)
     ).body;
     assert.equal(already.already, 1);
+    assert.deepEqual(already.children, []);
     const two = (
       await save(
         [use(anchor.id), create("Other Batch Partner")],

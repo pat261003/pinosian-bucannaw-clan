@@ -124,6 +124,7 @@ export async function saveFamilyBatch(db, body) {
   const parentIds = parents.map((person) => person.id);
   const anchor = known.find((person) => person.visible_clan_ids.length);
   const counts = { added: 0, linked: 0, already: 0 };
+  const children = [];
   let familyId =
     g.unions.find(
       (pair) =>
@@ -166,11 +167,13 @@ export async function saveFamilyBatch(db, body) {
       throw error;
     }
     counts[row.action === "new" ? "added" : "linked"]++;
+    children.push(display(child));
   }
   return {
     parent_id: anchor.id,
     family_id: familyId,
     parents: parents.map(display),
+    children,
     ...counts,
   };
 }
