@@ -30,9 +30,18 @@ const member = z.discriminatedUnion("action", [
     confirmed_distinct: z.boolean().default(false),
   }),
 ]);
+const updateName = z.object({
+  action: z.literal("update_name"),
+  id: idSchema,
+  person: draft,
+  expected_name: draft,
+});
 const batchSchema = z.object({
   parents: z.array(member).min(1).max(2),
-  children: z.array(member).min(1).max(30),
+  children: z
+    .array(z.union([member, updateName]))
+    .min(1)
+    .max(30),
 });
 const canonical = (text) =>
   text.normalize("NFC").trim().replace(/\s+/g, " ").toLocaleLowerCase();
@@ -42,6 +51,12 @@ const display = (person) => ({
   birth_date: person.birth_date,
   is_clan_founder: person.is_clan_founder,
   visible_clan_ids: person.visible_clan_ids,
+});
+const nameFields = ({ first_name, middle_name, last_name, suffix }) => ({
+  first_name,
+  middle_name,
+  last_name,
+  suffix,
 });
 
 export async function findBatchMatches(db, body) {
@@ -56,6 +71,7 @@ export async function findBatchMatches(db, body) {
   return names.map((text) =>
     (byName.get(canonical(text)) || []).map((person) => ({
       ...display(person),
+      name_fields: nameFields(person),
       parents: g.links
         .filter((link) => link.child_id === person.id)
         .map((link) => g.byId.get(link.parent_id).full_name),
@@ -70,8 +86,7 @@ export async function findBatchMatches(db, body) {
 export async function saveFamilyBatch(db, body) {
   const batch = batchSchema.parse(body);
   const g = await graph(db);
-  const existing = (row) =>
-    row.action === "existing" ? g.byId.get(row.id) : null;
+  const existing = (row) => g.byId.get(row.id);
   const known = batch.parents
     .filter((row) => row.action === "existing")
     .map(existing);
@@ -123,8 +138,33 @@ export async function saveFamilyBatch(db, body) {
     parents.push(await resolve(row, "Parent " + (index + 1)));
   const parentIds = parents.map((person) => person.id);
   const anchor = known.find((person) => person.visible_clan_ids.length);
-  const counts = { added: 0, linked: 0, already: 0 };
+  const counts = { added: 0, linked: 0, updated: 0, already: 0 };
   const children = [];
+  const parentLinks = new Map();
+  for (const { child_id, parent_id } of g.links) {
+    if (!parentLinks.has(child_id)) parentLinks.set(child_id, []);
+    parentLinks.get(child_id).push(parent_id);
+  }
+  const belongsToFamily = (ids) =>
+    ids.length === parentIds.length &&
+    ids.every((id) => parentIds.includes(id));
+  const familyNames = new Map(
+    g.people
+      .filter((p) => belongsToFamily(parentLinks.get(p.id) || []))
+      .map((p) => [p.id, canonical(p.full_name)]),
+  );
+  function rejectSiblingDuplicate(person, label, id) {
+    const key = canonical(fullName(person));
+    if (
+      [...familyNames].some(([sibling, name]) => sibling !== id && name === key)
+    )
+      fail(
+        label +
+          ": a child with this name is already recorded under these parents. Remove the line or update the existing child's name.",
+        409,
+      );
+    return key;
+  }
   let familyId =
     g.unions.find(
       (pair) =>
@@ -134,13 +174,59 @@ export async function saveFamilyBatch(db, body) {
     )?.id || null;
   for (const [index, row] of batch.children.entries()) {
     const label = "Child " + (index + 1);
-    const child = await resolve(row, label);
+    if (row.action === "new") rejectSiblingDuplicate(row.person, label);
+    const child =
+      row.action === "update_name" ? existing(row) : await resolve(row, label);
+    if (!child) fail(label + ": this person no longer exists.", 409);
     if (selectedChildren.has(child.id))
       fail(label + ": this child is selected on more than one line.");
     selectedChildren.add(child.id);
-    const prior = g.links
-      .filter((link) => link.child_id === child.id)
-      .map((link) => link.parent_id);
+    const prior = parentLinks.get(child.id) || [];
+    if (row.action === "update_name") {
+      if (
+        !belongsToFamily(prior) ||
+        child.is_clan_founder ||
+        child.is_clan_head
+      )
+        fail(
+          label +
+            ": this child's parents changed or the record is protected. Check the family again.",
+          409,
+        );
+      if (
+        Object.entries(row.expected_name).some(
+          ([field, value]) => child[field] !== value,
+        )
+      )
+        fail(
+          label +
+            ": this child's name changed while you were editing. Check matches again before retrying.",
+          409,
+        );
+      if (
+        Object.entries(row.person).every(
+          ([field, value]) => child[field] === value,
+        )
+      ) {
+        counts.already++;
+        continue;
+      }
+      const key = rejectSiblingDuplicate(row.person, label, child.id);
+      await db.query(
+        "UPDATE persons SET first_name=$1, middle_name=$2, last_name=$3, suffix=$4, updated_at=now() WHERE id=$5",
+        [
+          row.person.first_name,
+          row.person.middle_name,
+          row.person.last_name,
+          row.person.suffix,
+          child.id,
+        ],
+      );
+      familyNames.set(child.id, key);
+      names.add(key);
+      counts.updated++;
+      continue;
+    }
     if (prior.some((id) => !parentIds.includes(id)))
       fail(
         label +
@@ -153,6 +239,7 @@ export async function saveFamilyBatch(db, body) {
       counts.already++;
       continue;
     }
+    const key = rejectSiblingDuplicate(child, label, child.id);
     try {
       const pair = await addParents(db, child.id, parentIds, {
         confirmed: true,
@@ -167,6 +254,7 @@ export async function saveFamilyBatch(db, body) {
       throw error;
     }
     counts[row.action === "new" ? "added" : "linked"]++;
+    familyNames.set(child.id, key);
     children.push(display(child));
   }
   return {

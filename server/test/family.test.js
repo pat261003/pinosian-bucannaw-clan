@@ -948,6 +948,26 @@ test("family batches reuse people, separate partners and roll back invalid rows"
     ).body;
     assert.equal(already.already, 1);
     assert.deepEqual(already.children, []);
+    const firstPair = one.parents.map((p) => use(p.id));
+    await save(firstPair, [create(" recorded  child ", true)]).expect(409);
+    const [recorded] = await matches("Recorded Child");
+    const rename = {
+      action: "update_name",
+      id: existing.id,
+      expected_name: recorded[0].name_fields,
+      person: { first_name: "Corrected Recorded Child" },
+    };
+    await save(firstPair, [rename, create("New Sibling", true)]).expect(409);
+    assert.equal((await matches("Recorded Child"))[0][0].id, existing.id);
+    assert.equal((await save(firstPair, [rename]).expect(201)).body.updated, 1);
+    await save(firstPair, [rename]).expect(409);
+    const renamed = (await api.get("/api/persons/" + existing.id).expect(200))
+      .body;
+    assert.equal(renamed.full_name, "Corrected Recorded Child");
+    assert.deepEqual(
+      new Set(renamed.parents.map((p) => p.id)),
+      new Set(one.parents.map((p) => p.id)),
+    );
     const two = (
       await save(
         [use(anchor.id), create("Other Batch Partner")],
@@ -955,9 +975,14 @@ test("family batches reuse people, separate partners and roll back invalid rows"
       ).expect(201)
     ).body;
     assert.notEqual(one.family_id, two.family_id);
-    await save([use(anchor.id)], [create("Recorded Child")]).expect(409);
-    await save([use(anchor.id)], [create("Recorded Child", true)]).expect(201);
-    const [sameName] = await matches(" recorded  child ");
+    await save([use(anchor.id)], [create("Corrected Recorded Child")]).expect(
+      409,
+    );
+    await save(
+      [use(anchor.id)],
+      [create("Corrected Recorded Child", true)],
+    ).expect(201);
+    const [sameName] = await matches(" corrected recorded  child ");
     assert.equal(sameName.length, 2);
     assert.ok(
       sameName.some((match) => match.parents.includes("First Batch Partner")),
