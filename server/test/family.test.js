@@ -861,3 +861,112 @@ test("six clan founders are protected and a cross-clan child has one record in b
     await isolated.close();
   }
 });
+
+test("family batches reuse people, separate partners and roll back invalid rows", async () => {
+  const isolated = embeddedDatabase(new PGlite());
+  try {
+    await migrate(isolated);
+    const api = request(createApp(isolated));
+    const heads = (await api.get("/api/heads").expect(200)).body;
+    const add = async (first_name, relation) =>
+      (
+        await api
+          .post("/api/persons")
+          .send({ first_name, gender: "Unknown", relation })
+          .expect(201)
+      ).body;
+    const founders = [];
+    for (let i = 0; i < 6; i++)
+      founders.push(
+        await add("Batch Founder " + i, {
+          type: "child",
+          person_id: heads[0].id,
+        }),
+      );
+    const founder = founders[0].id;
+    const anchor = await add("Batch Anchor", {
+      type: "child",
+      person_id: founder,
+    });
+    const existing = await add("Recorded Child");
+    const unrelated = await add("Unrelated Parent");
+    const conflict = await add("Child With Parent", {
+      type: "child",
+      person_id: unrelated.id,
+    });
+    const use = (id) => ({ action: "existing", id });
+    const create = (first_name, confirmed_distinct = false) => ({
+      action: "new",
+      person: { first_name },
+      confirmed_distinct,
+    });
+    const save = (parents, children) =>
+      api.post("/api/family-batches").send({ parents, children });
+    const matches = async (...names) =>
+      (
+        await api
+          .post("/api/family-batches/matches")
+          .send({ names })
+          .expect(200)
+      ).body;
+    await save(
+      [use(founder), create("Forbidden Partner")],
+      [create("Forbidden Child")],
+    ).expect(409);
+    await save(
+      [use(anchor.id), create("Rollback Partner")],
+      [create("Rollback Child"), use(conflict.id)],
+    ).expect(409);
+    assert.deepEqual(
+      await matches("Rollback Partner", "Rollback Child", "Forbidden Partner"),
+      [[], [], []],
+    );
+    const one = (
+      await save(
+        [use(anchor.id), create("First Batch Partner")],
+        [use(existing.id), create("New Sibling")],
+      ).expect(201)
+    ).body;
+    assert.equal(one.added, 1);
+    assert.equal(one.linked, 1);
+    assert.equal(one.parent_id, anchor.id);
+    const already = (
+      await save(
+        one.parents.map((p) => use(p.id)),
+        [use(existing.id)],
+      ).expect(201)
+    ).body;
+    assert.equal(already.already, 1);
+    const two = (
+      await save(
+        [use(anchor.id), create("Other Batch Partner")],
+        [create("Other Sibling")],
+      ).expect(201)
+    ).body;
+    assert.notEqual(one.family_id, two.family_id);
+    await save([use(anchor.id)], [create("Recorded Child")]).expect(409);
+    await save([use(anchor.id)], [create("Recorded Child", true)]).expect(201);
+    const [sameName] = await matches(" recorded  child ");
+    assert.equal(sameName.length, 2);
+    assert.ok(
+      sameName.some((match) => match.parents.includes("First Batch Partner")),
+    );
+    const solo = (
+      await save([use(founder)], [create("New Founder Descendant")]).expect(201)
+    ).body;
+    assert.equal(solo.family_id, null);
+    assert.equal(solo.added, 1);
+    const details = (await api.get("/api/persons/" + anchor.id).expect(200))
+      .body;
+    assert.equal(
+      details.families.find((f) => f.id === one.family_id).child_count,
+      2,
+    );
+    assert.equal(
+      details.families.find((f) => f.id === two.family_id).child_count,
+      1,
+    );
+  } finally {
+    await isolated.close();
+  }
+});

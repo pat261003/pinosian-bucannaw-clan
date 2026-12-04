@@ -4,6 +4,7 @@ import helmet from "helmet";
 import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
 import { printReport } from "./print.js";
+import { findBatchMatches, saveFamilyBatch } from "./family-batch.js";
 import {
   graph,
   fail,
@@ -319,6 +320,14 @@ export function createApp(db, { requestsPerMinute = 240 } = {}) {
     res
       .status(201)
       .json(await db.transaction((c) => createPerson(c, req.body))),
+  );
+  app.post("/api/family-batches/matches", async (req, res) =>
+    res.json(await findBatchMatches(db, req.body)),
+  );
+  app.post("/api/family-batches", async (req, res) =>
+    res
+      .status(201)
+      .json(await db.transaction((c) => saveFamilyBatch(c, req.body))),
   );
   app.put("/api/persons/:id/child-order", async (req, res) => {
     const parent = idSchema.parse(req.params.id);
