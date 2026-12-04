@@ -1,7 +1,8 @@
 .print-dialog {
   width: min(760px, calc(100vw - 24px));
-  max-height: 90vh;
+  max-height: calc(100dvh - 24px);
   overflow: auto;
+  overscroll-behavior: contain;
   padding: 24px;
   background: #e5e2da;
   color: #470b08;
@@ -12,10 +13,14 @@
   line-height: 1.6;
 }
 .print-toolbar {
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
-  align-items: center;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: start;
+  margin-bottom: 12px;
+}
+.print-toolbar h2 {
+  margin: 0;
 }
 .print-dialog label {
   display: block;

@@ -427,7 +427,16 @@ function App() {
                   aria-pressed={clan.id === clanId}
                   onClick={() => openClan(clan.id)}
                 >
-                  {name(clan)}
+                  <span>
+                    {name(clan)
+                      .split(/(?=\()/)
+                      .map((part, i) => (
+                        <React.Fragment key={i}>
+                          {i > 0 && <wbr />}
+                          {part}
+                        </React.Fragment>
+                      ))}
+                  </span>
                 </button>
               ))}
             </div>

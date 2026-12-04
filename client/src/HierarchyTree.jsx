@@ -70,8 +70,8 @@ export default function HierarchyTree({
           maxScale={2}
           limitToBounds={false}
           centerOnInit={false}
-          initialPositionX={20}
-          initialPositionY={20}
+          initialPositionX={8}
+          initialPositionY={12}
           doubleClick={{ disabled: true }}
           panning={{ excluded: ["button"] }}
         >

@@ -916,6 +916,92 @@ try {
     ),
   ).toBe(true);
 
+  // Narrow layouts should wrap content, without clipping or colliding controls.
+  async function expectContained(container, controls) {
+    await expect(container).toBeVisible();
+    const layout = await container.evaluate((root, selector) => {
+      const panel = root.getBoundingClientRect();
+      const boxes = Array.from(root.querySelectorAll(selector))
+        .filter((el) => el.checkVisibility())
+        .map((el) => el.getBoundingClientRect());
+      return {
+        overflow: root.scrollWidth > root.clientWidth + 1,
+        clipped: boxes.some(
+          (box) => box.left < panel.left - 1 || box.right > panel.right + 1,
+        ),
+        overlap: boxes.some((a, i) =>
+          boxes
+            .slice(i + 1)
+            .some(
+              (b) =>
+                Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 &&
+                Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1,
+            ),
+        ),
+      };
+    }, controls);
+    expect(layout).toEqual({ overflow: false, clipped: false, overlap: false });
+  }
+  await phone.setViewportSize({ width: 320, height: 570 });
+  const clanGrid = phone.locator(".clan-options");
+  await expectContained(clanGrid, "button");
+  const rows = await clanGrid
+    .getByRole("button")
+    .evaluateAll(
+      (nodes) =>
+        new Set(
+          nodes.map((node) => Math.round(node.getBoundingClientRect().top)),
+        ).size,
+    );
+  expect(rows).toBe(4);
+  const heights = await clanGrid
+    .getByRole("button")
+    .evaluateAll((nodes) =>
+      nodes.map((node) => Math.round(node.getBoundingClientRect().height)),
+    );
+  expect(new Set(heights).size).toBe(1);
+  const treeTools = phone.locator(".tree-tools");
+  await expectContained(treeTools, "button");
+  const toolHeights = await treeTools
+    .getByRole("button")
+    .evaluateAll((nodes) =>
+      nodes.map((node) => Math.round(node.getBoundingClientRect().height)),
+    );
+  expect(new Set(toolHeights).size).toBe(1);
+  await expectContained(phone.locator(".relative-actions"), "button");
+  await phone
+    .locator(".relative-actions")
+    .getByRole("button", { name: "Enter several children" })
+    .tap();
+  await batch
+    .getByLabel("Children", { exact: true })
+    .fill("Example " + "LongSurname".repeat(8));
+  await batch.getByRole("button", { name: "Review family" }).tap();
+  await expect(
+    batch.getByRole("heading", { name: "Confirm this family" }),
+  ).toBeVisible();
+  await expectContained(batch, "button,input,select");
+  await batch.getByRole("button", { name: "Close dialog" }).tap();
+  await phone.setViewportSize({ width: 667, height: 375 });
+  await phone.getByRole("button", { name: "Full screen", exact: true }).tap();
+  const wideTree = phone.getByRole("dialog", {
+    name: "Family tree",
+    exact: true,
+  });
+  await expectContained(wideTree.locator(".modal-head"), "button");
+  expect(
+    (await wideTree.locator(".hierarchy-canvas").boundingBox()).height,
+  ).toBeGreaterThan(120);
+  await wideTree
+    .getByRole("button", { name: "Exit full screen", exact: true })
+    .tap();
+  await phone.setViewportSize({ width: 900, height: 780 });
+  await expect(phone.locator(".explorer")).toHaveCSS(
+    "flex-direction",
+    "column",
+  );
+  await expectContained(phone.locator(".toolbar"), "button,input");
+
   // An unattended foreground tab must stop spending database compute.
   await page.clock.install();
   let revisionRequests = 0;

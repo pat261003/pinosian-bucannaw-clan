@@ -3050,3 +3050,215 @@ dialog:not(.fullscreen-tree):not(.print-dialog) {
   margin: 3px 5px 3px 0;
   min-height: 44px;
 }
+
+/* The page owns vertical scrolling. Only the tree and preview own their
+   intentionally wide content. */
+.explorer {
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 32%);
+  align-items: start;
+}
+.person-detail {
+  max-height: none;
+  overflow: visible;
+}
+.person-detail h2,
+.focus-actions strong,
+.family-card,
+.person-link,
+.clan-options button,
+.modal-head h2,
+.print-toolbar h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.person-link svg,
+.member-card svg,
+.focus-actions button svg,
+.family-card button svg,
+.relative-actions button svg {
+  flex: 0 0 auto;
+}
+.clan-options {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-rows: 1fr;
+}
+.clan-options > button:first-child {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+.clan-options > button {
+  padding: 9px 10px;
+  line-height: 1.35;
+  text-wrap: balance;
+}
+.member-card {
+  align-items: flex-start;
+}
+.member-card > svg {
+  align-self: center;
+}
+.generation-person .hierarchy-person-pair {
+  align-items: stretch;
+}
+.generation-person .hierarchy-person-pair > svg {
+  align-self: center;
+  flex: none;
+}
+.search {
+  min-height: 48px;
+}
+.search input,
+.clan-scope input {
+  margin: 0;
+}
+.search > svg,
+.search .icon {
+  flex: none;
+}
+.search .icon {
+  min-width: 44px;
+}
+.relative-actions > div,
+.family-card > div,
+.form-footer,
+.segmented {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.relative-actions button,
+.family-card button:not(.person-link),
+.form-footer button {
+  min-height: 44px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.relative-actions > div > button,
+.family-card > div > button {
+  flex: 1 1 115px;
+}
+.family-card button:not(.person-link) {
+  padding: 8px 10px;
+}
+.person-top > button,
+.parent-row > .person-link {
+  min-height: 44px;
+}
+.modal-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px;
+}
+.modal-head h2 {
+  margin: 0;
+}
+.form-footer {
+  position: static;
+  padding-bottom: 0;
+}
+dialog:not(.fullscreen-tree):not(.print-dialog) {
+  width: min(570px, calc(100% - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.clan-scope {
+  font-size: 14px;
+}
+.person-detail > .tag {
+  margin-inline-end: 6px;
+}
+.batch-actions > button {
+  flex: 1 1 140px;
+}
+.outline-person .hierarchy-person-heading {
+  align-items: flex-start;
+}
+.outline-name {
+  text-wrap: pretty;
+}
+
+@media (min-width: 1180px) {
+  .clan-options {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+@media (max-width: 960px) {
+  .explorer {
+    display: flex;
+    flex-direction: column;
+  }
+  .explorer > * {
+    width: 100%;
+  }
+  .person-detail {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+  .toolbar .search {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+  .toolbar > button {
+    flex: 1 1 130px;
+    align-self: stretch;
+  }
+  .toolbar > .clan-scope {
+    flex: 1 1 130px;
+  }
+}
+@media (max-width: 540px) {
+  .clan-picker {
+    padding: 14px;
+  }
+  .clan-options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .clan-options > button:first-child {
+    justify-self: stretch;
+  }
+  .toolbar,
+  .tree-tools,
+  .focus-actions {
+    gap: 8px;
+    padding-inline: 12px;
+  }
+  .focus-actions {
+    align-items: stretch;
+  }
+  .tree-tools {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .tree-tools > button {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .toolbar > button,
+  .tree-tools > button,
+  .focus-actions > button {
+    flex: 1 1 110px;
+    padding-inline: 8px;
+    font-size: 14px;
+  }
+  .clan-scope {
+    flex: 1 1 100%;
+  }
+  .family-card button:not(.person-link),
+  .relative-actions button {
+    font-size: 15px;
+  }
+  .family-batch button {
+    margin-inline: 0;
+  }
+}
+@media (max-height: 450px) {
+  .fullscreen-tree .modal-head {
+    padding-block: 6px;
+  }
+  .fullscreen-tree .hierarchy-help {
+    font-size: 14px;
+    line-height: 1.35;
+    margin-block: 4px;
+  }
+}
