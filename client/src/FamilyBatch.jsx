@@ -31,6 +31,125 @@ function formatMatch(person) {
     .join(" · ");
 }
 
+function NameFields({ person, change }) {
+  return (
+    <>
+      {" "}
+      <div className="batch-fields">
+        <label>
+          Given name
+          <input
+            value={person.first_name}
+            maxLength={100}
+            onChange={(e) => change("first_name", e.target.value)}
+          />
+        </label>
+        <label>
+          Last name
+          <input
+            value={person.last_name}
+            maxLength={100}
+            onChange={(e) => change("last_name", e.target.value)}
+          />
+        </label>
+      </div>
+      <details>
+        <summary>Middle name or suffix</summary>
+        <div className="batch-fields">
+          <label>
+            Middle name
+            <input
+              value={person.middle_name}
+              maxLength={100}
+              onChange={(e) => change("middle_name", e.target.value)}
+            />
+          </label>
+          <label>
+            Suffix
+            <input
+              value={person.suffix}
+              maxLength={30}
+              onChange={(e) => change("suffix", e.target.value)}
+            />
+          </label>
+        </div>
+      </details>
+    </>
+  );
+}
+
+function DuplicateChildRow({ row, label, matches, change, remove }) {
+  const selected = matches.find((person) => person.id === row.choice);
+  return (
+    <fieldset className="batch-row duplicate-child">
+      <legend>
+        {label} · {fullName(row.person)}
+      </legend>
+      <p role="status">
+        <strong>Already added.</strong> A child with this name is already
+        recorded under these parents.
+      </p>
+      {matches.length > 1 && (
+        <label>
+          Which child should be updated?
+          <select
+            value={selected?.id || ""}
+            onChange={(e) =>
+              change({
+                ...row,
+                choice: e.target.value,
+                update: false,
+                nextName: null,
+              })
+            }
+          >
+            <option value="">Choose the existing child</option>
+            {matches.map((person) => (
+              <option key={person.id} value={person.id}>
+                {formatMatch(person)}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <button type="button" onClick={remove}>
+        Remove {label.toLowerCase()} from this batch
+      </button>
+      {!row.update && (
+        <button
+          type="button"
+          disabled={matches.length > 1 && !selected}
+          onClick={() => {
+            const match = selected || matches[0];
+            change({
+              ...row,
+              choice: match.id,
+              update: true,
+              nextName: row.nextName || match.name_fields,
+            });
+          }}
+        >
+          Update existing name
+        </button>
+      )}
+      {row.update && selected && (
+        <>
+          <p>
+            Only the name will change. This child’s family links and other
+            details stay as recorded.
+          </p>
+          <NameFields
+            person={row.nextName}
+            change={(key, value) =>
+              change({ ...row, nextName: { ...row.nextName, [key]: value } })
+            }
+          />
+        </>
+      )}
+    </fieldset>
+  );
+}
+
 function ReviewRow({ row, label, change, remove, locked }) {
   const updatingName = (key, value) =>
     change({
@@ -80,45 +199,7 @@ function ReviewRow({ row, label, change, remove, locked }) {
               I confirm this is a different person with the same name
             </label>
           )}
-          <div className="batch-fields">
-            <label>
-              Given name
-              <input
-                value={row.person.first_name}
-                maxLength={100}
-                onChange={(e) => updatingName("first_name", e.target.value)}
-              />
-            </label>
-            <label>
-              Last name
-              <input
-                value={row.person.last_name}
-                maxLength={100}
-                onChange={(e) => updatingName("last_name", e.target.value)}
-              />
-            </label>
-          </div>
-          <details>
-            <summary>Middle name or suffix</summary>
-            <div className="batch-fields">
-              <label>
-                Middle name
-                <input
-                  value={row.person.middle_name}
-                  maxLength={100}
-                  onChange={(e) => updatingName("middle_name", e.target.value)}
-                />
-              </label>
-              <label>
-                Suffix
-                <input
-                  value={row.person.suffix}
-                  maxLength={30}
-                  onChange={(e) => updatingName("suffix", e.target.value)}
-                />
-              </label>
-            </div>
-          </details>
+          <NameFields person={row.person} change={updatingName} />
         </>
       )}
       {remove && (
@@ -192,10 +273,17 @@ export default function FamilyBatch({
       );
       if (names.some((text) => !text || text.length > 333))
         throw Error("Each line needs a name of up to 333 characters.");
-      const matches = await api("/family-batches/matches", {
-        method: "POST",
-        body: JSON.stringify({ names }),
-      });
+      const [matches, confirmedChildren] = await Promise.all([
+        api("/family-batches/matches", {
+          method: "POST",
+          body: JSON.stringify({ names }),
+        }),
+        Promise.all(
+          children.map((row) =>
+            row.update ? api("/persons/" + row.choice) : null,
+          ),
+        ),
+      ]);
       const seen = new Map();
       names.forEach((text) =>
         seen.set(comparison(text), (seen.get(comparison(text)) || 0) + 1),
@@ -203,6 +291,17 @@ export default function FamilyBatch({
       const checked = (row, index, isParent) => {
         const typed = names[index];
         const options = isParent && locked ? [starter] : [...matches[index]];
+        const confirmed =
+          !isParent && confirmedChildren[index - parents.length];
+        if (confirmed && !options.some((p) => p.id === confirmed.id)) {
+          const { first_name, middle_name, last_name, suffix } = confirmed;
+          options.push({
+            ...confirmed,
+            parents: confirmed.parents.map(fullName),
+            parent_ids: confirmed.parents.map((p) => p.id),
+            name_fields: { first_name, middle_name, last_name, suffix },
+          });
+        }
         const fixed = isParent
           ? prefill.find((p) => comparison(fullName(p)) === comparison(typed))
           : null;
@@ -217,6 +316,8 @@ export default function FamilyBatch({
           checked: true,
           choice: savedChoice || fixed?.id || (options.length > 0 ? "" : "new"),
           distinct: false,
+          update: false,
+          nextName: row.nextName || null,
         };
       };
       setReview({
@@ -236,6 +337,15 @@ export default function FamilyBatch({
     setReview((current) => ({
       ...current,
       [kind]: current[kind].map((old, i) => (i === index ? row : old)),
+      ...(kind === "parents"
+        ? {
+            children: current.children.map((child) =>
+              child.update
+                ? { ...child, update: false, nextName: null }
+                : child,
+            ),
+          }
+        : {}),
     }));
   const labelOf = (row) =>
     row.matches.find((p) => p.id === row.choice)?.full_name ||
@@ -244,7 +354,21 @@ export default function FamilyBatch({
     review?.parents
       .map((row) => row.choice)
       .filter((id) => id && id !== "new") || [];
+  function siblingMatches(row) {
+    if (
+      !review ||
+      chosenParents.length !== review.parents.length ||
+      new Set(chosenParents).size !== chosenParents.length
+    )
+      return [];
+    return row.matches.filter(
+      (p) =>
+        p.parent_ids?.length === chosenParents.length &&
+        p.parent_ids.every((id) => chosenParents.includes(id)),
+    );
+  }
   const conflictingChild = (row) => {
+    if (siblingMatches(row).length) return null;
     const match = row.matches.find((person) => person.id === row.choice);
     return match?.parent_ids?.some((id) => !chosenParents.includes(id))
       ? match
@@ -254,6 +378,14 @@ export default function FamilyBatch({
     review &&
     review.children.length > 0 &&
     !review.children.some(conflictingChild) &&
+    review.children.every((row) => {
+      const siblings = siblingMatches(row);
+      return siblings.length
+        ? row.update &&
+            siblings.some((person) => person.id === row.choice) &&
+            !!fullName(row.nextName).trim()
+        : !row.update;
+    }) &&
     [...review.parents, ...review.children].every(
       (row) =>
         row.checked &&
@@ -266,13 +398,22 @@ export default function FamilyBatch({
     if (!ready || pending.current) return;
     const rows = (group) =>
       group.map((row) =>
-        row.choice === "new"
+        row.update
           ? {
-              action: "new",
-              person: row.person,
-              confirmed_distinct: row.distinct,
+              action: "update_name",
+              id: row.choice,
+              person: row.nextName,
+              expected_name: row.matches.find(
+                (person) => person.id === row.choice,
+              ).name_fields,
             }
-          : { action: "existing", id: row.choice },
+          : row.choice === "new"
+            ? {
+                action: "new",
+                person: row.person,
+                confirmed_distinct: row.distinct,
+              }
+            : { action: "existing", id: row.choice },
       );
     const hasAnchor = review.parents.some((row) =>
       row.matches.some(
@@ -362,6 +503,12 @@ export default function FamilyBatch({
             <p>
               {result.added} added · {result.linked} linked · {result.already}{" "}
               already recorded
+              {result.updated > 0 &&
+                " · " +
+                  result.updated +
+                  " name" +
+                  (result.updated === 1 ? "" : "s") +
+                  " updated"}
             </p>
             <button className="primary" onClick={() => viewGroup(result)}>
               View family group
@@ -427,6 +574,12 @@ export default function FamilyBatch({
               Check each person. Choose an existing record when it is the same
               person.
             </p>
+            {review.children.length === 0 && (
+              <p role="status">
+                There are no children left to save. Go back to add more names,
+                or close this batch.
+              </p>
+            )}
             <p>
               <strong>Parents:</strong>{" "}
               {review.parents.map(labelOf).join(" and ")}
@@ -434,59 +587,74 @@ export default function FamilyBatch({
             </p>
             <div inert={busy || undefined}>
               {["parents", "children"].map((kind) =>
-                review[kind].map((row, i) => (
-                  <React.Fragment key={kind + i}>
-                    <ReviewRow
-                      row={row}
-                      label={title(kind, i)}
-                      change={(next) => change(kind, i, next)}
-                      locked={locked && kind === "parents"}
-                      remove={
-                        kind === "children"
-                          ? () =>
-                              setReview({
-                                ...review,
-                                children: review.children.filter(
-                                  (_, index) => index !== i,
-                                ),
-                              })
-                          : null
-                      }
-                    />
-                    {kind === "children" && conflictingChild(row) && (
-                      <p role="alert">
-                        {labelOf(row)} has different parents recorded.{" "}
-                        <button
-                          type="button"
-                          onClick={() => correct(conflictingChild(row))}
-                        >
-                          Review recorded parents
-                        </button>
-                      </p>
-                    )}
-                    {!row.checked && (
-                      <p>Check matches again after editing this name.</p>
-                    )}
-                    {row.choice === "new" &&
-                      row.repeated &&
-                      !row.matches.length && (
-                        <label className="batch-checkbox">
-                          <input
-                            type="checkbox"
-                            checked={row.distinct}
-                            onChange={(e) =>
-                              change(kind, i, {
-                                ...row,
-                                distinct: e.target.checked,
-                              })
-                            }
-                          />
-                          This line is a different person from the other line
-                          with the same name
-                        </label>
+                review[kind].map((row, i) => {
+                  const siblings =
+                    kind === "children" ? siblingMatches(row) : [];
+                  const remove =
+                    kind === "children"
+                      ? () =>
+                          setReview((current) => ({
+                            ...current,
+                            children: current.children.filter(
+                              (_, index) => index !== i,
+                            ),
+                          }))
+                      : null;
+                  if (siblings.length)
+                    return (
+                      <DuplicateChildRow
+                        key={kind + i}
+                        row={row}
+                        label={title(kind, i)}
+                        matches={siblings}
+                        change={(next) => change(kind, i, next)}
+                        remove={remove}
+                      />
+                    );
+                  return (
+                    <React.Fragment key={kind + i}>
+                      <ReviewRow
+                        row={row}
+                        label={title(kind, i)}
+                        change={(next) => change(kind, i, next)}
+                        locked={locked && kind === "parents"}
+                        remove={remove}
+                      />
+                      {kind === "children" && conflictingChild(row) && (
+                        <p role="alert">
+                          {labelOf(row)} has different parents recorded.{" "}
+                          <button
+                            type="button"
+                            onClick={() => correct(conflictingChild(row))}
+                          >
+                            Review recorded parents
+                          </button>
+                        </p>
                       )}
-                  </React.Fragment>
-                )),
+                      {!row.checked && (
+                        <p>Check matches again after editing this name.</p>
+                      )}
+                      {row.choice === "new" &&
+                        row.repeated &&
+                        !row.matches.length && (
+                          <label className="batch-checkbox">
+                            <input
+                              type="checkbox"
+                              checked={row.distinct}
+                              onChange={(e) =>
+                                change(kind, i, {
+                                  ...row,
+                                  distinct: e.target.checked,
+                                })
+                              }
+                            />
+                            This line is a different person from the other line
+                            with the same name
+                          </label>
+                        )}
+                    </React.Fragment>
+                  );
+                }),
               )}
             </div>
             {error && (

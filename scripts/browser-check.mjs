@@ -898,6 +898,42 @@ try {
       .locator(".person-detail .family-card")
       .filter({ hasText: "Second Bulk Partner" }),
   ).toContainText("First Child From Second Pair");
+  const secondPair = phone
+    .locator(".person-detail .family-card")
+    .filter({ hasText: "Second Bulk Partner" });
+  await secondPair
+    .getByRole("button", { name: "Enter several children", exact: true })
+    .tap();
+  await batch
+    .getByLabel("Children", { exact: true })
+    .fill(
+      "First Child From Second Pair\nanother  bulk child\nBrand New Sibling",
+    );
+  await batch.getByRole("button", { name: "Review family" }).tap();
+  await expect(batch.locator(".duplicate-child")).toHaveCount(2);
+  await expect(
+    batch.getByRole("button", { name: "Save family" }),
+  ).toBeDisabled();
+  await batch
+    .getByRole("button", { name: "Remove child 2 from this batch" })
+    .tap();
+  const existingChild = batch.getByRole("group", {
+    name: /Child 1 · First Child From Second Pair/,
+  });
+  await existingChild
+    .getByRole("button", { name: "Update existing name" })
+    .tap();
+  await existingChild
+    .getByLabel("Given name", { exact: true })
+    .fill("Corrected");
+  await batch.getByRole("button", { name: "Save family" }).tap();
+  await expect(batch).toContainText(
+    "1 added · 0 linked · 0 already recorded · 1 name updated",
+  );
+  await batch.getByRole("button", { name: "View family group" }).tap();
+  await expect(secondPair).toContainText("Corrected Child From Second Pair");
+  await expect(secondPair).toContainText("Another Bulk Child");
+  await expect(secondPair).toContainText("Brand New Sibling");
   await searchFor(phone, "Additional Clan 1");
   await phone
     .locator(".relative-actions")
