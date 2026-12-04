@@ -6,7 +6,7 @@ A shared family tree with React + Vite, Express, and PostgreSQL. The supplied cl
 
 ## One screen on phone and desktop
 
-Search, browse members, view the tree and edit relatives from one screen, without navigation tabs. Search results appear above the tree. Choose a name, then **Add a relative**. Mobile forms use one column with larger text and touch targets. **Display** changes between Generation tree and Simple tree. **Full screen** opens a tree-only view for reunions with zoom controls and an **Exit full screen** button; browsers without native fullscreen use the full available viewport. Printing remains beside Full screen.
+Search, browse members, view the tree and edit relatives from one screen, without navigation tabs. Search results appear above the tree. Choose one of the six clans first, find the parent, then choose **Add a child**. Search stays within the selected clan unless **Search all clans** is checked. The six founding records keep their existing names, order, and links. Enter children under a founder first, then add partners and later generations to those descendants. Mobile forms use one column with larger text and touch targets. **Visual tree** and **Family list** switch between the two views. **Full screen** opens a tree-only view for reunions with zoom controls and an **Exit full screen** button; browsers without native fullscreen use the full available viewport. Printing remains beside Full screen.
 
 ## Living status and immediate-family printing
 
@@ -40,7 +40,7 @@ Copy `server/.env.example` to `server/.env` and supply your PostgreSQL connectio
 npm run dev
 ```
 
-Open http://127.0.0.1:5173. The frontend proxies `/api` to port 3001. Set `FRONTEND_URL=http://localhost:5173,http://127.0.0.1:5173` for both local hostnames. Open either clan head and use **Add relative → Child** to begin adding their descendants. Both founding heads are automatically recorded for their children; for other members select the correct other parent.
+Open http://127.0.0.1:5173. The frontend proxies `/api` to port 3001. Set `FRONTEND_URL=http://localhost:5173,http://127.0.0.1:5173` for both local hostnames. On a fresh test database, either head can be used to seed the six shared founding children. Once the six exist, the app protects their records and links. Open a clan to add its founder’s children.
 
 ```sh
 npm run build
@@ -74,15 +74,15 @@ Changing `VITE_API_URL` requires a frontend rebuild. Family edits never require 
 
 ## Relationships and integrity
 
-Use **Change parents / family** on a person's details to correct their branch without losing their own partners, descendants, or details. Selecting either clan head assigns both as parents. Moves are atomic and reject ancestry cycles. **Delete person** shows a confirmation with the person's name; it permanently removes only that person and their links. Surviving partners, children, grandchildren, and other parents remain, and children retain their other known parent. Clan heads cannot be deleted or moved. These actions update the shared database and other visitors' views.
+Use **Change parents / family** on a person's details to correct their branch without losing their own partners, descendants, or details. Moves among descendants are atomic and reject ancestry cycles. The six founders stay under Pinosian and Bucannaw. **Delete person** shows a confirmation with the person's name; it permanently removes only that person and their links. Surviving partners, children, grandchildren, and other parents remain, and children retain their other known parent. Clan heads cannot be deleted or moved. These actions update the shared database and other visitors' views.
 
-Pinosian and Bucannaw are a fixed founding couple. Adding a child through either head automatically records both as parents. Additional partners, parents above the heads, and removing just one founding-parent link are blocked by the API. Descendants retain multiple-partner and single-parent support. These rules use the heads' stable database IDs, so editing their names does not change them.
+Pinosian and Bucannaw are a fixed founding couple. While seeding a fresh tree, adding a child through either head records both as parents. Once the six shared children exist, the API blocks additional founding children and prevents editing, deleting, reordering, reparenting, or attaching partners to those six records. A child entered directly under one of the six has only that founder recorded as a parent. Descendants retain multiple-partner and single-parent support. These rules use the heads' stable database IDs, so editing their names does not change them.
 
 - `persons` stores member details with UUID identities.
 - `unions` stores unique unordered partner pairs; each person may have multiple partners.
 - `parent_child_relationships` explicitly stores each actual parent → child connection, optionally referencing the parents' union.
 - Single-parent children are supported. Adding their second parent later creates or reuses the correct union and updates only that child's grouping.
-- Children remain grouped separately under each partnership. The generation tree stays anchored to both heads and renders up to 12 children per family at once, with pagination, touch pan/pinch, zoom, and centering controls.
+- Children remain grouped separately under each partnership. The visual tree starts at the selected clan or at both heads in the full view, and renders up to 12 children per family at once, with pagination, touch pan/pinch, zoom, and centering controls.
 - Generations and roots follow ancestry only. Partnerships never change a person's ancestors or generation.
 - Duplicate warnings use case-insensitive first/middle/last names, compatible known birth dates, and show recorded parents. Unknown birth dates do not prevent a warning. Completely unnamed people are not all treated as duplicates.
 - Self-relationships, duplicate links, and circular ancestry are rejected. Parent corrections are available from the Parents section. Failed writes roll back atomically.
@@ -93,7 +93,7 @@ Parameterized queries, Zod validation, database constraints/triggers, transactio
 
 All routes begin with `/api`. There is no authorization header requirement.
 
-- `GET /health`, `/revision`, `/heads`, `/stats`, `/branches`
+- `GET /health`, `/revision`, `/heads`, `/clans`, `/stats`, `/branches`
 - `GET /persons`, `/search?q=...`; `POST /persons`; `GET/PUT /persons/:id`
 - `DELETE /persons/:id`; `PUT /persons/:id/parents` with `{parent_ids: [UUID, ...]}` to replace parents
 - `GET /persons/:id/parents`, `/children`, `/spouses`, `/unions`

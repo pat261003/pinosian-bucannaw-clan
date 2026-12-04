@@ -647,7 +647,7 @@ try {
   for (let i = 1; i <= 13; i++)
     await addFixture("Later sibling " + i, {
       type: "child",
-      person_id: heads[0].id,
+      person_id: older.id,
     });
   await searchFor(phone, "Later sibling 13");
   await expect(
@@ -675,6 +675,92 @@ try {
   await phone.evaluate(() => {
     document.body.style.zoom = "";
   });
+  for (let i = 1; i <= 2; i++)
+    await addFixture("Additional Clan " + i, {
+      type: "child",
+      person_id: heads[0].id,
+    });
+  await phone.reload();
+  const clanPicker = phone.getByRole("region", { name: "Choose your clan" });
+  await expect(clanPicker.getByRole("button")).toHaveCount(7);
+  const clanButtons = await clanPicker.getByRole("button").allTextContents();
+  for (const label of clanButtons.slice(1)) {
+    await clanPicker
+      .getByRole("button", { name: label.trim(), exact: true })
+      .tap();
+    await expect(phone.locator(".active-clan")).toHaveText(
+      label.trim() + " clan",
+    );
+    await expect(
+      phone
+        .locator(".hierarchy-view")
+        .getByRole("button", { name: "View " + label.trim(), exact: true })
+        .first(),
+    ).toBeVisible();
+  }
+  await clanPicker
+    .getByRole("button", { name: "Additional Clan 1", exact: true })
+    .tap();
+  await expect(phone.locator(".person-detail h2")).toHaveText(
+    "Additional Clan 1",
+  );
+  await expect(
+    phone
+      .locator(".person-detail")
+      .getByRole("button", { name: "Edit", exact: true }),
+  ).toHaveCount(0);
+  await phone
+    .locator(".person-detail")
+    .getByRole("button", {
+      name: "Add a child of Additional Clan 1",
+      exact: true,
+    })
+    .tap();
+  const clanChild = phone.getByRole("dialog", {
+    name: "Add a child",
+    exact: true,
+  });
+  await expect(clanChild).toContainText("The other parent stays unrecorded");
+  await expect(clanChild.getByRole("radio")).toHaveCount(0);
+  await clanChild
+    .getByRole("button", { name: "Confirm parents and continue" })
+    .tap();
+  await clanChild.getByLabel("First name").fill("First Known Parent");
+  await clanChild.getByLabel("Gender").selectOption("Unknown");
+  await clanChild
+    .getByRole("button", { name: "Add family member", exact: true })
+    .tap();
+  await expect(phone.locator(".person-detail h2")).toHaveText(
+    "First Known Parent",
+  );
+  await expect(phone.locator(".parent-row")).toHaveCount(1);
+  const next = await startChild();
+  await next.getByRole("radio", { name: /Other parent unknown/ }).check();
+  await next
+    .getByRole("button", { name: "Confirm parents and continue" })
+    .tap();
+  await next.getByLabel("First name").fill("Next Known Generation");
+  await next.getByLabel("Gender").selectOption("Unknown");
+  await next
+    .getByRole("button", { name: "Add family member", exact: true })
+    .tap();
+  await expect(phone.locator(".person-detail h2")).toHaveText(
+    "Next Known Generation",
+  );
+  await phone.getByLabel("Search family members").fill("Another Partner");
+  await expect(phone.locator(".no-results")).toBeVisible();
+  await phone.getByLabel("Search all clans").check();
+  await expect(
+    phone.locator(".member-card").filter({ hasText: "Another Partner" }),
+  ).toBeVisible();
+  for (const width of [320, 768, 1440]) {
+    await phone.setViewportSize({ width, height: 840 });
+    expect(
+      await phone.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+  }
   // An unattended foreground tab must stop spending database compute.
   await page.clock.install();
   let revisionRequests = 0;

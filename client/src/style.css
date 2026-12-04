@@ -2932,3 +2932,52 @@ dialog:not(.fullscreen-tree):not(.print-dialog) {
 .family-path strong {
   display: block;
 }
+
+.clan-picker {
+  padding: 18px;
+  margin-bottom: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.clan-picker h2,
+.clan-picker p {
+  margin: 0 0 10px;
+}
+.founding-names {
+  font-size: 17px;
+  font-weight: 700;
+}
+.clan-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  gap: 8px;
+}
+.clan-options button {
+  min-height: 48px;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+.clan-options button[aria-pressed="true"] {
+  border-color: var(--bronze);
+  background: var(--stone);
+  font-weight: 700;
+}
+.active-clan {
+  margin: 12px 16px 0;
+  overflow-wrap: anywhere;
+}
+.clan-scope {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px;
+}
+.clan-scope input {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+.member-card small {
+  overflow-wrap: anywhere;
+}

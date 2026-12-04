@@ -141,7 +141,10 @@ function App() {
     [version, setVersion] = useState(0),
     [loading, setLoading] = useState(true),
     [branch, setBranch] = useState(""),
-    [branches, setBranches] = useState([]);
+    [branches, setBranches] = useState([]),
+    [clans, setClans] = useState([]),
+    [clanId, setClanId] = useState(""),
+    [searchAll, setSearchAll] = useState(false);
   const [heads, setHeads] = useState([]);
   const refresh = () => setVersion((v) => v + 1);
   const initialFocus = useRef(false);
@@ -204,17 +207,19 @@ function App() {
         Promise.all([
           api("/stats"),
           api(
-            `/persons?q=${encodeURIComponent(query)}&offset=${offset}&limit=24${branch ? "&branch=" + branch : ""}`,
+            `/persons?q=${encodeURIComponent(query)}&offset=${offset}&limit=24${branch && !clans.length ? "&branch=" + branch : ""}${clanId && !searchAll ? "&clan=" + clanId : ""}`,
           ),
           api("/branches?limit=100"),
           api("/heads"),
+          api("/clans"),
         ])
-          .then(([s, l, b, heads]) => {
+          .then(([s, l, b, heads, clanList]) => {
             if (live) {
               setStats(s);
               setList(l);
               setBranches(b.items);
-              setHeads(heads);
+              setHeads(heads.map((head) => ({ ...head, is_clan_head: true })));
+              setClans(clanList);
               if (!initialFocus.current) {
                 initialFocus.current = true;
                 if (heads.length && !selected) setSelected(heads[0].id);
@@ -236,14 +241,16 @@ function App() {
       live = false;
       clearTimeout(timer);
     };
-  }, [query, offset, version, branch]);
+  }, [query, offset, version, branch, clanId, searchAll]);
   useEffect(() => {
     if (!selected) {
       setTree(null);
       return;
     }
     let live = true;
-    api(`/tree/${selected}?union=${unionId}&offset=${childOffset}&limit=12`)
+    api(
+      `/tree/${selected}?union=${unionId}&offset=${childOffset}&limit=12${clanId ? "&clan=" + clanId : ""}`,
+    )
       .then((t) => {
         if (live) setTree(t);
       })
@@ -260,7 +267,7 @@ function App() {
     return () => {
       live = false;
     };
-  }, [selected, unionId, childOffset, version]);
+  }, [selected, unionId, childOffset, version, clanId]);
   useEffect(() => {
     if (!notice) return;
     const t = setTimeout(() => setNotice(""), 4000);
@@ -268,6 +275,10 @@ function App() {
   }, [notice]);
   const pendingDetails = useRef(null);
   const focus = (id, showDetails = true) => {
+    if (heads.some((head) => head.id === id)) {
+      setClanId("");
+      setSearchAll(false);
+    }
     pendingDetails.current =
       showDetails && matchMedia("(max-width: 1100px)").matches ? id : null;
     setSelected(id);
@@ -277,7 +288,28 @@ function App() {
     setQuery("");
     setError("");
   };
+  function openClan(id) {
+    focus(id || heads[0]?.id, false);
+    setClanId(id);
+    setOffset(0);
+    setSearchAll(false);
+    document.querySelector(".workspace")?.scrollIntoView({ block: "start" });
+  }
+  function openSearchResult(person) {
+    if (clans.length && !person.visible_clan_ids?.includes(clanId)) {
+      setClanId(person.visible_clan_ids?.[0] || "");
+      setSearchAll(false);
+    }
+    focus(person.id);
+  }
   const add = (relation = null, other = null) => {
+    if (clans.length && (!p || p.is_clan_head || !p.visible_clan_ids?.length)) {
+      const picker = document.querySelector(".clan-picker");
+      picker?.focus();
+      picker?.scrollIntoView({ block: "start" });
+      return;
+    }
+    if (p?.is_clan_founder) relation = "child";
     setModal(
       relation
         ? { type: "person", relation, person: p, other }
@@ -292,11 +324,15 @@ function App() {
   };
   const p = tree?.person?.id === selected ? tree.person : null;
   const route = p?.tree_path;
+  const activeClan = clans.find((clan) => clan.id === clanId);
+  const canAdd =
+    p && (!clans.length || (!p.is_clan_head && p.visible_clan_ids?.length));
   const treeRoot =
     !p || p.is_clan_head
       ? heads[0]
       : route
-        ? heads.find((h) => h.id === route.members[0].id) || heads[0]
+        ? [...clans, ...heads].find((h) => h.id === route.members[0].id) ||
+          heads[0]
         : p;
   const treeLocation = route?.members.map((member) => member.id) || [];
   useEffect(() => {
@@ -315,10 +351,11 @@ function App() {
           close={() => setFullScreen(false)}
         >
           <HierarchyTree
+            rosterLocked={clans.length > 0}
             root={treeRoot}
             location={treeLocation}
             routePages={route?.pages}
-            localTree={!!p && !route}
+
             selected={selected}
             ancestors={p?.ancestor_ids || []}
             style="generations"
@@ -355,22 +392,65 @@ function App() {
             <Plus size={18} /> Add family member
           </button>
         </header>
-        <section
-          className="getting-started"
-          aria-label="How to add your family"
-        >
-          <p>
-            <strong>To add family:</strong> 1. Search for a relative. 2. Select
-            their name. 3. Choose <strong>Add a relative</strong>, then save
-            their details.
-          </p>
-        </section>
+        {clans.length > 0 && (
+          <section
+            className="clan-picker"
+            aria-labelledby="choose-clan-heading"
+            tabIndex={-1}
+          >
+            <p className="founding-names">{heads.map(name).join(" and ")}</p>
+            <h2 id="choose-clan-heading">Choose your clan</h2>
+            <div className="clan-options">
+              <button aria-pressed={!clanId} onClick={() => openClan("")}>
+                All six clans
+              </button>
+              {clans.map((clan) => (
+                <button
+                  key={clan.id}
+                  aria-pressed={clan.id === clanId}
+                  onClick={() => openClan(clan.id)}
+                >
+                  {name(clan)}
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+        {(!clans.length || activeClan) && (
+          <section
+            className="getting-started"
+            aria-label="How to add your family"
+          >
+            <p>
+              {activeClan ? (
+                <>
+                  <strong>{name(activeClan)} clan.</strong> Find your parent
+                  first. If they’re missing, add them under their parent. Then
+                  add yourself and your children.
+                </>
+              ) : (
+                <>
+                  <strong>To add family:</strong> 1. Search for a relative. 2.
+                  Select their name. 3. Choose <strong>Add a relative</strong>,
+                  then save their details.
+                </>
+              )}
+            </p>
+          </section>
+        )}
         <section className="workspace">
+          {activeClan && (
+            <h2 className="active-clan">{name(activeClan)} clan</h2>
+          )}
           <div className="toolbar">
             <label className="search">
               <Search size={18} />
               <input
-                placeholder="Search your family…"
+                placeholder={
+                  activeClan && !searchAll
+                    ? "Search the " + name(activeClan) + " clan…"
+                    : "Search all clans…"
+                }
                 aria-label="Search family members"
                 value={query}
                 onChange={(e) => {
@@ -388,6 +468,19 @@ function App() {
                 </button>
               )}
             </label>
+            {activeClan && (
+              <label className="clan-scope">
+                <input
+                  type="checkbox"
+                  checked={searchAll}
+                  onChange={(e) => {
+                    setSearchAll(e.target.checked);
+                    setOffset(0);
+                  }}
+                />{" "}
+                Search all clans
+              </label>
+            )}
             <button
               onClick={() => setShowMembers(!showMembers)}
               aria-expanded={showMembers}
@@ -425,7 +518,7 @@ function App() {
                     {query ? " matching your search" : " in the family"}
                   </p>
                 </div>
-                {
+                {!clans.length && (
                   <select
                     aria-label="Filter by family root"
                     value={branch}
@@ -441,20 +534,31 @@ function App() {
                       </option>
                     ))}
                   </select>
-                }
+                )}
               </div>
               <div className="member-grid">
                 {list.items.map((person) => (
                   <button
                     className="member-card"
                     key={person.id}
-                    onClick={() => focus(person.id)}
+                    onClick={() => openSearchResult(person)}
                   >
                     <Avatar person={person} />
                     <div>
                       <strong>{name(person)}</strong>
                       <span>{date(person.birth_date)}</span>
                       <LifeStatus status={person.life_status} />
+                      {person.search_path?.length > 0 && (
+                        <small>
+                          {person.search_path
+                            .map(
+                              (member) =>
+                                member.name +
+                                (member.partner ? " (partner)" : ""),
+                            )
+                            .join(" → ")}
+                        </small>
+                      )}
                       <small>
                         Generation {person.generation} ·{" "}
                         {person.branches.length}{" "}
@@ -524,10 +628,14 @@ function App() {
                         <small>You are viewing</small>
                         <strong>{name(p)}</strong>
                       </div>
-                      <button className="primary" onClick={() => add()}>
-                        <Plus size={16} />
-                        Add a relative
-                      </button>
+                      {canAdd && (
+                        <button className="primary" onClick={() => add()}>
+                          <Plus size={16} />
+                          {p.is_clan_founder
+                            ? "Add a child of " + name(p)
+                            : "Add a relative"}
+                        </button>
+                      )}
                       <button
                         onClick={() => {
                           const details =
@@ -578,10 +686,11 @@ function App() {
                       </p>
                     )}
                     <HierarchyTree
+                      rosterLocked={clans.length > 0}
                       root={treeRoot}
                       location={treeLocation}
                       routePages={route?.pages}
-                      localTree={!!p && !route}
+
                       selected={p.id}
                       ancestors={p.ancestor_ids}
                       style={treeStyle}
@@ -623,15 +732,17 @@ function App() {
                 >
                   <div className="person-top">
                     <Avatar person={p} large />
-                    <button
-                      className="text-button"
-                      onClick={() => setModal({ type: "person", edit: p })}
-                    >
-                      Edit <ArrowUpRight size={14} />
-                    </button>
+                    {!p.is_clan_founder && (
+                      <button
+                        className="text-button"
+                        onClick={() => setModal({ type: "person", edit: p })}
+                      >
+                        Edit <ArrowUpRight size={14} />
+                      </button>
+                    )}
                   </div>
                   <h2>{name(p)}</h2>
-                  {!p.is_clan_head && (
+                  {!p.is_clan_head && !p.is_clan_founder && (
                     <div className="person-corrections">
                       <button
                         onClick={() => setModal({ type: "move", person: p })}
@@ -664,39 +775,43 @@ function App() {
                       {p.current_location || "Location not recorded"}
                     </span>
                   </div>
-                  <div className="relative-actions">
-                    <span className="section-label">ADD RELATIVE</span>
-                    <div>
-                      <button onClick={() => add("child")}>
-                        <Plus size={14} />
-                        Child
-                      </button>
-                      {!p.is_clan_head && (
-                        <button onClick={() => add("parent")}>
+                  {canAdd && (
+                    <div className="relative-actions">
+                      <span className="section-label">ADD RELATIVE</span>
+                      <div>
+                        <button onClick={() => add("child")}>
                           <Plus size={14} />
-                          Parent
+                          {p.is_clan_founder
+                            ? "Add a child of " + name(p)
+                            : "Child"}
                         </button>
-                      )}
-                      {!p.is_clan_head && (
-                        <button onClick={() => add("spouse")}>
-                          <Plus size={14} />
-                          Partner
-                        </button>
-                      )}
+                        {!p.is_clan_head && !p.is_clan_founder && (
+                          <button onClick={() => add("parent")}>
+                            <Plus size={14} />
+                            Parent
+                          </button>
+                        )}
+                        {!p.is_clan_head && !p.is_clan_founder && (
+                          <button onClick={() => add("spouse")}>
+                            <Plus size={14} />
+                            Partner
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  </div>
+                  )}
                   <DetailSection title="Parents">
                     {p.parents.length ? (
                       p.parents.map((parent) => (
                         <div className="parent-row" key={parent.id}>
                           <button
                             className="person-link"
-                            onClick={() => focus(parent.id)}
+                            onClick={() => openSearchResult(parent)}
                           >
                             {name(parent)}
                             <ChevronRight size={15} />
                           </button>
-                          {!parent.is_clan_head && (
+                          {!parent.is_clan_head && !p.is_clan_founder && (
                             <button
                               className="icon"
                               aria-label={
@@ -728,7 +843,11 @@ function App() {
                     />
                   )}
                   <DetailSection
-                    title={`Spouses / Partners (${p.families.filter((f) => f.partner).length})`}
+                    title={
+                      p.is_clan_founder
+                        ? "Children"
+                        : `Spouses / Partners (${p.families.filter((f) => f.partner).length})`
+                    }
                   >
                     {p.families.length ? (
                       p.families.map((f) => (
@@ -736,13 +855,17 @@ function App() {
                           {f.partner ? (
                             <button
                               className="person-link"
-                              onClick={() => focus(f.partner.id)}
+                              onClick={() => openSearchResult(f.partner)}
                             >
                               {name(f.partner)}
                               <ArrowUpRight size={14} />
                             </button>
                           ) : (
-                            <strong>One known parent</strong>
+                            <strong>
+                              {p.is_clan_founder
+                                ? "Children of " + name(p)
+                                : "One known parent"}
+                            </strong>
                           )}
                           <FamilyChildren
                             key={p.id + String(f.id) + version}
@@ -750,22 +873,28 @@ function App() {
                             personId={p.id}
                             focus={focus}
                           />
-                          <div>
-                            <button
-                              onClick={() =>
-                                add("child", f.partner?.id || "single")
-                              }
-                            >
-                              <Plus size={13} />
-                              {f.partner
-                                ? "Add child to this couple"
-                                : "Add child"}
-                            </button>
-                          </div>
+                          {canAdd && (
+                            <div>
+                              <button
+                                onClick={() =>
+                                  add("child", f.partner?.id || "single")
+                                }
+                              >
+                                <Plus size={13} />
+                                {f.partner
+                                  ? "Add child to this couple"
+                                  : "Add child"}
+                              </button>
+                            </div>
+                          )}
                         </div>
                       ))
                     ) : (
-                      <p className="muted">No partnerships recorded.</p>
+                      <p className="muted">
+                        {p.is_clan_founder
+                          ? "No children recorded yet."
+                          : "No partnerships recorded."}
+                      </p>
                     )}
                   </DetailSection>
                   <DetailSection title="Family roots">
@@ -796,6 +925,8 @@ function App() {
 
       {modal?.type === "choose" && (
         <AddChooser
+          clan={clanId}
+          guided={clans.length > 0}
           person={modal.person}
           close={() => setModal(null)}
           choose={(person, relation) =>
@@ -961,7 +1092,7 @@ function FamilyChildren({ family, personId, focus }) {
     </section>
   );
 }
-function PersonPicker({ value, onChange, exclude = [] }) {
+function PersonPicker({ value, onChange, exclude = [], clan = "" }) {
   const [q, setQ] = useState(""),
     [results, setResults] = useState([]),
     [error, setError] = useState("");
@@ -969,7 +1100,12 @@ function PersonPicker({ value, onChange, exclude = [] }) {
     let live = true;
     const t = setTimeout(
       () =>
-        api("/search?q=" + encodeURIComponent(q) + "&limit=20")
+        api(
+          "/search?q=" +
+            encodeURIComponent(q) +
+            "&limit=20" +
+            (clan ? "&clan=" + clan : ""),
+        )
           .then((r) => {
             if (live) {
               setResults(r.items);
@@ -985,7 +1121,7 @@ function PersonPicker({ value, onChange, exclude = [] }) {
       live = false;
       clearTimeout(t);
     };
-  }, [q]);
+  }, [q, clan]);
   return (
     <div className="picker">
       <label>
@@ -1016,7 +1152,7 @@ function PersonPicker({ value, onChange, exclude = [] }) {
     </div>
   );
 }
-function AddChooser({ person, close, choose }) {
+function AddChooser({ person, close, choose, clan, guided }) {
   const [headIds, setHeadIds] = useState([]);
   useEffect(() => {
     api("/heads")
@@ -1031,7 +1167,17 @@ function AddChooser({ person, close, choose }) {
     setBusy(true);
     setError("");
     try {
-      choose(await api("/persons/" + selected), relation);
+      const relative = await api("/persons/" + selected);
+      if (
+        guided &&
+        (relative.is_clan_head ||
+          !relative.visible_clan_ids?.length ||
+          (relative.is_clan_founder && relation !== "child"))
+      )
+        throw Error(
+          "Choose a member of a clan. From a clan founder, you can only add a child.",
+        );
+      choose(relative, relation);
     } catch (e) {
       setError(e.message);
     } finally {
@@ -1045,7 +1191,12 @@ function AddChooser({ person, close, choose }) {
         to the right people.
       </p>
       {changing ? (
-        <PersonPicker value={selected} onChange={setSelected} />
+        <PersonPicker
+          value={selected}
+          onChange={setSelected}
+          clan={clan}
+          exclude={guided ? headIds : []}
+        />
       ) : (
         <div className="chosen-person">
           <Avatar person={person} />
@@ -1064,6 +1215,7 @@ function AddChooser({ person, close, choose }) {
             ([type]) =>
               type === "child" ||
               !(
+                (guided && type === "parent") ||
                 headIds.includes(selected) ||
                 (selected === person?.id && person?.is_clan_head)
               ),
@@ -1088,12 +1240,17 @@ function AddChooser({ person, close, choose }) {
           {error}
         </p>
       )}
-      <button className="standalone-add" onClick={() => choose(null, null)}>
-        I don’t know their family connection yet
-      </button>
-      <p className="muted">
-        This adds a separate person. You can connect them to relatives later.
-      </p>
+      {!guided && (
+        <>
+          <button className="standalone-add" onClick={() => choose(null, null)}>
+            I don’t know their family connection yet
+          </button>
+          <p className="muted">
+            This adds a separate person. You can connect them to relatives
+            later.
+          </p>
+        </>
+      )}
     </Modal>
   );
 }
@@ -1121,13 +1278,15 @@ function ParentChoice({
         const partners = result.families.filter((f) => f.partner);
         setFresh(result);
         setChoice(
-          partners.some((f) => f.partner.id === preferred)
-            ? preferred
-            : preferred === "single" && !reviewChild
-              ? "single"
-              : partners.length === 1
-                ? partners[0].partner.id
-                : "",
+          result.is_clan_founder
+            ? "single"
+            : partners.some((f) => f.partner.id === preferred)
+              ? preferred
+              : preferred === "single" && !reviewChild
+                ? "single"
+                : partners.length === 1
+                  ? partners[0].partner.id
+                  : "",
         );
       })
       .catch((e) => {
@@ -1168,7 +1327,7 @@ function ParentChoice({
     ) : (
       <p role="status">Loading parents…</p>
     );
-  const partners = fresh.families
+  const partners = (fresh.is_clan_founder ? [] : fresh.families)
     .map((f) => f.partner)
     .filter((p) => p && p.id !== (correctionChild || reviewChild)?.id);
   const second =
@@ -1189,58 +1348,66 @@ function ParentChoice({
           </>
         )}
       </p>
-      <fieldset>
-        <legend>
-          {reviewChild
-            ? "Who is the other parent?"
-            : "Who are the child's parents?"}
-        </legend>
-        {partners.map((partner) => (
-          <label className="parent-option" key={partner.id}>
-            <input
-              type="radio"
-              name="parent-choice"
-              checked={choice === partner.id}
-              onChange={() => setChoice(partner.id)}
-            />
-            <span>
-              {name(fresh)} and {name(partner)}
-            </span>
-          </label>
-        ))}
-        {!fresh.is_clan_head && (
-          <>
-            <label className="parent-option">
+      {fresh.is_clan_founder && (
+        <p>
+          Record {name(fresh)} as the parent. The other parent stays unrecorded
+          for this generation.
+        </p>
+      )}
+      {!fresh.is_clan_founder && (
+        <fieldset>
+          <legend>
+            {reviewChild
+              ? "Who is the other parent?"
+              : "Who are the child's parents?"}
+          </legend>
+          {partners.map((partner) => (
+            <label className="parent-option" key={partner.id}>
               <input
                 type="radio"
                 name="parent-choice"
-                checked={choice === "existing"}
-                onChange={() => setChoice("existing")}
+                checked={choice === partner.id}
+                onChange={() => setChoice(partner.id)}
               />
-              <span>Choose someone already in the tree</span>
+              <span>
+                {name(fresh)} and {name(partner)}
+              </span>
             </label>
-            {choice === "existing" && (
-              <PersonPicker
-                value={existing?.id}
-                onChange={(_, member) => setExisting(member)}
-                exclude={[person.id, (correctionChild || reviewChild)?.id]}
-              />
-            )}
-            {!reviewChild && (
+          ))}
+          {!fresh.is_clan_head && !fresh.is_clan_founder && (
+            <>
               <label className="parent-option">
                 <input
                   type="radio"
                   name="parent-choice"
-                  checked={choice === "single"}
-                  onChange={() => setChoice("single")}
+                  checked={choice === "existing"}
+                  onChange={() => setChoice("existing")}
                 />
-                <span>{name(fresh)} only. Other parent unknown.</span>
+                <span>Choose someone already in the tree</span>
               </label>
-            )}
-          </>
-        )}
-      </fieldset>
-      {create && !fresh.is_clan_head && (
+              {choice === "existing" && (
+                <PersonPicker
+                  value={existing?.id}
+                  onChange={(_, member) => setExisting(member)}
+                  exclude={[person.id, (correctionChild || reviewChild)?.id]}
+                />
+              )}
+              {!reviewChild && (
+                <label className="parent-option">
+                  <input
+                    type="radio"
+                    name="parent-choice"
+                    checked={choice === "single"}
+                    onChange={() => setChoice("single")}
+                  />
+                  <span>{name(fresh)} only. Other parent unknown.</span>
+                </label>
+              )}
+            </>
+          )}
+        </fieldset>
+      )}
+      {create && !fresh.is_clan_head && !fresh.is_clan_founder && (
         <button type="button" onClick={create}>
           Add a new person as the other parent
         </button>

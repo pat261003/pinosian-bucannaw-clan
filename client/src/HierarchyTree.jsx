@@ -26,7 +26,7 @@ export default function HierarchyTree({
   ancestors = [],
   location = [],
   routePages = [],
-  localTree = false,
+  rosterLocked = false,
   style,
   version,
   api,
@@ -41,7 +41,7 @@ export default function HierarchyTree({
     ancestors,
     location,
     routePages,
-    localTree,
+    rosterLocked,
     version,
     api,
     focus,
@@ -169,7 +169,7 @@ function HierarchyPerson(props) {
   }, [open, person.id, version]);
   if (path.includes(person.id)) return null;
   const headPartner =
-    depth === 0 && !props.localTree
+    depth === 0 && person.is_clan_head
       ? detail?.families.find((f) => f.partner)?.partner
       : null;
   return (
@@ -192,7 +192,7 @@ function HierarchyPerson(props) {
         <div className="hierarchy-person-label">
           {!outline && (
             <span className="generation-label">
-              {depth === 0 && !props.localTree
+              {depth === 0 && person.is_clan_head
                 ? "Clan heads"
                 : "Generation " + (person.generation || depth + 1)}
             </span>
@@ -287,7 +287,7 @@ function HierarchyFamily(props) {
   return (
     <div className="hierarchy-family" data-union={family.id || "single"}>
       <div className="family-group-label">
-        {depth === 0 && !props.localTree ? (
+        {depth === 0 && person.is_clan_head ? (
           "Children of both clan heads"
         ) : family.partner ? (
           <div className="family-couple" aria-label="Parents">
@@ -308,45 +308,50 @@ function HierarchyFamily(props) {
           {family.child_count} {family.child_count === 1 ? "child" : "children"}
         </small>
       </div>
-      {props.addChild && (
+      {props.addChild && !(props.rosterLocked && person.is_clan_head) && (
         <button
           className="family-add-child"
           onClick={() => props.addChild(detail, family.partner?.id || "single")}
         >
-          {family.partner ? "Add child to this couple" : "Add child"}
+          {family.partner
+            ? "Add child to this couple"
+            : person.is_clan_founder
+              ? "Add a child of " + name(person)
+              : "Add child"}
         </button>
       )}
-      {family.child_count > 1 && (
-        <button
-          className="arrange-button"
-          onClick={async () => {
-            try {
-              const first = await api(
-                `/persons/${person.id}/children?union=${family.id || "single"}&limit=100`,
-              );
-              if (first.total > 500)
-                throw new Error(
-                  "This family is too large to arrange in one list.",
+      {family.child_count > 1 &&
+        !(props.rosterLocked && person.is_clan_head) && (
+          <button
+            className="arrange-button"
+            onClick={async () => {
+              try {
+                const first = await api(
+                  `/persons/${person.id}/children?union=${family.id || "single"}&limit=100`,
                 );
-              const rows = [...first.items];
-              for (let n = 100; n < first.total; n += 100)
-                rows.push(
-                  ...(
-                    await api(
-                      `/persons/${person.id}/children?union=${family.id || "single"}&limit=100&offset=${n}`,
-                    )
-                  ).items,
-                );
-              setOrdering(rows);
-              setError("");
-            } catch (e) {
-              setError(e.message);
-            }
-          }}
-        >
-          Arrange children
-        </button>
-      )}
+                if (first.total > 500)
+                  throw new Error(
+                    "This family is too large to arrange in one list.",
+                  );
+                const rows = [...first.items];
+                for (let n = 100; n < first.total; n += 100)
+                  rows.push(
+                    ...(
+                      await api(
+                        `/persons/${person.id}/children?union=${family.id || "single"}&limit=100&offset=${n}`,
+                      )
+                    ).items,
+                  );
+                setOrdering(rows);
+                setError("");
+              } catch (e) {
+                setError(e.message);
+              }
+            }}
+          >
+            Arrange children
+          </button>
+        )}
       {ordering && (
         <OrderDialog
           close={() => {
