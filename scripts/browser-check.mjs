@@ -761,6 +761,78 @@ try {
       ),
     ).toBe(true);
   }
+  await phone.setViewportSize({ width: 390, height: 844 });
+  await addFixture("Batch Existing Child");
+  await searchFor(phone, "First Known Parent");
+  await phone
+    .locator(".relative-actions")
+    .getByRole("button", { name: "Enter several children" })
+    .tap();
+  const batch = phone.getByRole("dialog", { name: "Enter several children" });
+  await batch
+    .getByRole("textbox", { name: "Parents", exact: true })
+    .fill("First Known Parent\nFirst Bulk Partner");
+  await batch
+    .getByRole("textbox", { name: "Children", exact: true })
+    .fill("Batch Existing Child\n\n  New Bulk Child  ");
+  await expect(batch.getByRole("status")).toHaveText("2 children detected");
+  await batch.getByRole("button", { name: "Review family" }).focus();
+  await phone.keyboard.press("Enter");
+  const match = batch
+    .getByRole("group", { name: /Child 1/ })
+    .getByRole("combobox");
+  await expect(
+    batch.getByRole("button", { name: "Save family" }),
+  ).toBeDisabled();
+  await match.selectOption({ label: "Batch Existing Child" });
+  await batch.getByRole("button", { name: "Save family" }).tap();
+  await expect(batch).toContainText("1 added · 1 linked · 0 already recorded");
+  await batch
+    .getByRole("button", { name: "Keep First Known Parent as a parent" })
+    .tap();
+  await expect(
+    batch.getByRole("textbox", { name: "Parents", exact: true }),
+  ).toHaveValue("First Known Parent");
+  await expect(
+    batch.getByRole("textbox", { name: "Children", exact: true }),
+  ).toHaveValue("");
+  await batch
+    .getByRole("textbox", { name: "Parents", exact: true })
+    .fill("First Known Parent\nSecond Bulk Partner");
+  await batch
+    .getByRole("textbox", { name: "Children", exact: true })
+    .fill("Another Bulk Child");
+  await batch.getByRole("button", { name: "Review family" }).tap();
+  await batch.getByRole("button", { name: "Save family" }).tap();
+  await expect(batch).toContainText(
+    "Saved for First Known Parent and Second Bulk Partner",
+  );
+  await batch.getByRole("button", { name: "View family group" }).tap();
+  const bulkCards = phone.locator(".person-detail .family-card");
+  await expect(
+    bulkCards.filter({ hasText: "Second Bulk Partner" }),
+  ).toContainText("Another Bulk Child");
+  await expect(
+    bulkCards.filter({ hasText: "First Bulk Partner" }),
+  ).not.toContainText("Another Bulk Child");
+  await searchFor(phone, "Additional Clan 1");
+  await phone
+    .locator(".relative-actions")
+    .getByRole("button", { name: "Enter several children" })
+    .tap();
+  await expect(
+    batch.getByRole("textbox", { name: "Parents", exact: true }),
+  ).not.toBeEditable();
+  await expect(
+    batch.getByRole("textbox", { name: "Parents", exact: true }),
+  ).toHaveValue("Additional Clan 1");
+  await batch.getByRole("button", { name: "Close dialog" }).tap();
+  expect(
+    await phone.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+
   // An unattended foreground tab must stop spending database compute.
   await page.clock.install();
   let revisionRequests = 0;

@@ -2981,3 +2981,72 @@ dialog:not(.fullscreen-tree):not(.print-dialog) {
 .member-card small {
   overflow-wrap: anywhere;
 }
+
+.family-batch,
+.batch-row {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.family-batch label {
+  display: block;
+  font-weight: 600;
+}
+.family-batch textarea,
+.family-batch select,
+.family-batch input:not([type="checkbox"]) {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  font-size: 16px;
+}
+.family-batch textarea {
+  resize: vertical;
+}
+.family-batch p {
+  line-height: 1.5;
+  margin: 8px 0 14px;
+}
+.family-batch .batch-checkbox {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-height: 44px;
+}
+.batch-checkbox input {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  margin: 0;
+}
+.batch-fields,
+.batch-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.batch-fields > label {
+  flex: 1 1 170px;
+  min-width: 0;
+}
+.batch-row {
+  border: 1px solid var(--bronze);
+  border-radius: 8px;
+  margin: 12px 0;
+  padding: 10px;
+}
+.batch-row legend {
+  font-weight: 700;
+  max-width: 100%;
+}
+.batch-row details {
+  margin: 8px 0;
+}
+.batch-row summary {
+  cursor: pointer;
+  min-height: 44px;
+  padding: 8px 0;
+}
+.family-batch button {
+  margin: 3px 5px 3px 0;
+  min-height: 44px;
+}

@@ -32,6 +32,7 @@ export default function HierarchyTree({
   api,
   focus,
   addChild,
+  addBatch,
 }) {
   if (!root)
     return <p className="field-help">No clan heads have been recorded.</p>;
@@ -46,6 +47,7 @@ export default function HierarchyTree({
     api,
     focus,
     addChild,
+    addBatch,
     depth: 0,
     path: [],
     outline: style === "outline",
@@ -318,6 +320,16 @@ function HierarchyFamily(props) {
             : person.is_clan_founder
               ? "Add a child of " + name(person)
               : "Add child"}
+        </button>
+      )}
+      {props.addBatch && !!detail.visible_clan_ids?.length && (
+        <button
+          className="family-add-child"
+          onClick={() =>
+            props.addBatch(detail, family.partner, !family.partner)
+          }
+        >
+          Enter several children
         </button>
       )}
       {family.child_count > 1 &&

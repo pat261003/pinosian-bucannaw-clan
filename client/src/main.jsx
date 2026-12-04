@@ -22,6 +22,7 @@ import {
 
 import "./style.css";
 import HierarchyTree from "./HierarchyTree.jsx";
+import FamilyBatch from "./FamilyBatch.jsx";
 import LifeStatus from "./LifeStatus.jsx";
 import PrintFamily from "./PrintFamily.jsx";
 const API = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
@@ -274,6 +275,7 @@ function App() {
     return () => clearTimeout(t);
   }, [notice]);
   const pendingDetails = useRef(null);
+  const [batchGroup, setBatchGroup] = useState(null);
   const focus = (id, showDetails = true) => {
     if (heads.some((head) => head.id === id)) {
       setClanId("");
@@ -322,6 +324,21 @@ function App() {
     if (p?.id) focus(p.id);
     setNotice("Saved to the family tree. Everyone can see this update.");
   };
+  function openBatch(person, partner = null, single = false) {
+    setModal({ type: "batch", person, partner, single });
+  }
+  function showBatchGroup(batch) {
+    setBatchGroup(batch);
+    focus(batch.parent_id, false);
+    refresh();
+  }
+  function closeBatch(batch) {
+    setModal(null);
+    if (batch) {
+      showBatchGroup(batch);
+      pendingDetails.current = batch.parent_id;
+    }
+  }
   const p = tree?.person?.id === selected ? tree.person : null;
   const route = p?.tree_path;
   const activeClan = clans.find((clan) => clan.id === clanId);
@@ -697,6 +714,7 @@ function App() {
                       version={version}
                       api={api}
                       focus={focus}
+                      addBatch={openBatch}
                       addChild={(person, other) =>
                         setModal({
                           type: "person",
@@ -785,6 +803,11 @@ function App() {
                             ? "Add a child of " + name(p)
                             : "Child"}
                         </button>
+                        {!!p.visible_clan_ids?.length && (
+                          <button onClick={() => openBatch(p)}>
+                            Enter several children
+                          </button>
+                        )}
                         {!p.is_clan_head && !p.is_clan_founder && (
                           <button onClick={() => add("parent")}>
                             <Plus size={14} />
@@ -871,6 +894,10 @@ function App() {
                             key={p.id + String(f.id) + version}
                             family={f}
                             personId={p.id}
+                            startOpen={
+                              batchGroup?.parent_id === p.id &&
+                              batchGroup?.family_id === (f.id || null)
+                            }
                             focus={focus}
                           />
                           {canAdd && (
@@ -885,6 +912,15 @@ function App() {
                                   ? "Add child to this couple"
                                   : "Add child"}
                               </button>
+                              {!!p.visible_clan_ids?.length && (
+                                <button
+                                  onClick={() =>
+                                    openBatch(p, f.partner, !f.partner)
+                                  }
+                                >
+                                  Enter several children
+                                </button>
+                              )}
                             </div>
                           )}
                         </div>
@@ -923,6 +959,17 @@ function App() {
         </div>
       )}
 
+      {modal?.type === "batch" && (
+        <FamilyBatch
+          {...modal}
+          Modal={Modal}
+          MovePerson={MovePerson}
+          api={api}
+          close={closeBatch}
+          onSaved={showBatchGroup}
+          viewGroup={closeBatch}
+        />
+      )}
       {modal?.type === "choose" && (
         <AddChooser
           clan={clanId}
@@ -1025,8 +1072,8 @@ function Pager({ offset, total, size, change }) {
     </div>
   ) : null;
 }
-function FamilyChildren({ family, personId, focus }) {
-  const [open, setOpen] = useState(false),
+function FamilyChildren({ family, personId, focus, startOpen = false }) {
+  const [open, setOpen] = useState(startOpen),
     [result, setResult] = useState(null),
     [offset, setOffset] = useState(0),
     [error, setError] = useState("");

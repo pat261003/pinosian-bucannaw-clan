@@ -1,0 +1,525 @@
+import React, { useEffect, useRef, useState } from "react";
+
+const lines = (text) =>
+  text
+    .split(/\r?\n|\r/)
+    .map((line) => line.trim().replace(/\s+/g, " "))
+    .filter(Boolean);
+const fullName = (person) =>
+  person?.full_name ||
+  [person?.first_name, person?.middle_name, person?.last_name, person?.suffix]
+    .filter(Boolean)
+    .join(" ");
+const comparison = (name) =>
+  name.normalize("NFC").trim().replace(/\s+/g, " ").toLocaleLowerCase();
+const title = (kind, i) =>
+  kind === "parents" ? "Parent " + (i + 1) : "Child " + (i + 1);
+
+function fields(text) {
+  const [first_name, ...rest] = text.split(" ");
+  return { first_name, middle_name: "", last_name: rest.join(" "), suffix: "" };
+}
+
+function formatMatch(person) {
+  return [
+    person.full_name,
+    person.birth_date?.slice(0, 10),
+    person.parents?.length && "Parents: " + person.parents.join(" and "),
+    person.clans?.join(" / "),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+function ReviewRow({ row, label, change, remove, locked }) {
+  const updatingName = (key, value) =>
+    change({
+      ...row,
+      person: { ...row.person, [key]: value },
+      distinct: false,
+      checked: false,
+    });
+  return (
+    <fieldset className="batch-row">
+      <legend>
+        {label} · {fullName(row.person)}
+      </legend>
+      {locked && (
+        <p>
+          {row.matches.find((person) => person.id === row.choice)?.full_name}
+        </p>
+      )}
+      {!locked && row.matches.length > 0 && (
+        <label>
+          Which person is this?
+          <select
+            value={row.choice}
+            onChange={(e) =>
+              change({ ...row, choice: e.target.value, distinct: false })
+            }
+          >
+            <option value="">Choose a record or add someone new</option>
+            {row.matches.map((person) => (
+              <option key={person.id} value={person.id}>
+                {formatMatch(person)}
+              </option>
+            ))}
+            <option value="new">This is a different person</option>
+          </select>
+        </label>
+      )}
+      {row.choice === "new" && (
+        <>
+          {row.matches.length > 0 && (
+            <label className="batch-checkbox">
+              <input
+                type="checkbox"
+                checked={row.distinct}
+                onChange={(e) => change({ ...row, distinct: e.target.checked })}
+              />
+              I confirm this is a different person with the same name
+            </label>
+          )}
+          <div className="batch-fields">
+            <label>
+              Given name
+              <input
+                value={row.person.first_name}
+                maxLength={100}
+                onChange={(e) => updatingName("first_name", e.target.value)}
+              />
+            </label>
+            <label>
+              Last name
+              <input
+                value={row.person.last_name}
+                maxLength={100}
+                onChange={(e) => updatingName("last_name", e.target.value)}
+              />
+            </label>
+          </div>
+          <details>
+            <summary>Middle name or suffix</summary>
+            <div className="batch-fields">
+              <label>
+                Middle name
+                <input
+                  value={row.person.middle_name}
+                  maxLength={100}
+                  onChange={(e) => updatingName("middle_name", e.target.value)}
+                />
+              </label>
+              <label>
+                Suffix
+                <input
+                  value={row.person.suffix}
+                  maxLength={30}
+                  onChange={(e) => updatingName("suffix", e.target.value)}
+                />
+              </label>
+            </div>
+          </details>
+        </>
+      )}
+      {remove && (
+        <button type="button" onClick={remove}>
+          Remove {label.toLowerCase()} from this batch
+        </button>
+      )}
+    </fieldset>
+  );
+}
+
+export default function FamilyBatch({
+  Modal,
+  MovePerson,
+  api,
+  person,
+  partner,
+  single,
+  close,
+  onSaved,
+  viewGroup,
+}) {
+  const [starter, setStarter] = useState(person);
+  const [prefill, setPrefill] = useState([person, partner].filter(Boolean));
+  const [parentText, setParentText] = useState(() =>
+    [person, partner].filter(Boolean).map(fullName).join("\n"),
+  );
+  const [childText, setChildText] = useState("");
+  const [unknown, setUnknown] = useState(single || person.is_clan_founder);
+  const [review, setReview] = useState(null);
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [correcting, setCorrecting] = useState(null);
+  const pending = useRef(false);
+  const heading = useRef(null);
+  const step = result ? "done" : review ? "review" : "entry";
+  useEffect(() => {
+    heading.current?.focus();
+  }, [step]);
+  const locked = starter.is_clan_founder;
+  const detected = lines(childText).length;
+  const closeForm = () => {
+    if (!pending.current) close(result);
+  };
+  async function checkNames(draft) {
+    if (pending.current) return;
+    setError("");
+    pending.current = true;
+    setBusy(true);
+    try {
+      const parents = draft
+        ? draft.parents
+        : lines(parentText).map((text) => ({ person: fields(text), text }));
+      const children = draft
+        ? draft.children
+        : lines(childText).map((text) => ({ person: fields(text), text }));
+      if (parents.length !== (locked || unknown ? 1 : 2))
+        throw Error(
+          locked || unknown
+            ? "Enter one parent on one line."
+            : "Enter two parents, one per line, or choose Other parent unrecorded.",
+        );
+      if (children.length < 1 || children.length > 30)
+        throw Error("Enter 1 to 30 children, one child per line.");
+      const names = [...parents, ...children].map((row) =>
+        (row.text || fullName(row.person)).trim(),
+      );
+      if (names.some((text) => !text || text.length > 333))
+        throw Error("Each line needs a name of up to 333 characters.");
+      const matches = await api("/family-batches/matches", {
+        method: "POST",
+        body: JSON.stringify({ names }),
+      });
+      const seen = new Map();
+      names.forEach((text) =>
+        seen.set(comparison(text), (seen.get(comparison(text)) || 0) + 1),
+      );
+      const checked = (row, index, isParent) => {
+        const typed = names[index];
+        const options = isParent && locked ? [starter] : [...matches[index]];
+        const fixed = isParent
+          ? prefill.find((p) => comparison(fullName(p)) === comparison(typed))
+          : null;
+        if (fixed && !options.some((p) => p.id === fixed.id))
+          options.unshift(fixed);
+        const repeated = seen.get(comparison(typed)) > 1;
+        const savedChoice = options.find((p) => p.id === row.choice)?.id;
+        return {
+          person: row.person,
+          matches: options,
+          repeated,
+          checked: true,
+          choice: savedChoice || fixed?.id || (options.length > 0 ? "" : "new"),
+          distinct: false,
+        };
+      };
+      setReview({
+        parents: parents.map((row, i) => checked(row, i, true)),
+        children: children.map((row, i) =>
+          checked(row, parents.length + i, false),
+        ),
+      });
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      pending.current = false;
+      setBusy(false);
+    }
+  }
+  const change = (kind, index, row) =>
+    setReview((current) => ({
+      ...current,
+      [kind]: current[kind].map((old, i) => (i === index ? row : old)),
+    }));
+  const labelOf = (row) =>
+    row.matches.find((p) => p.id === row.choice)?.full_name ||
+    fullName(row.person);
+  const chosenParents =
+    review?.parents
+      .map((row) => row.choice)
+      .filter((id) => id && id !== "new") || [];
+  const conflictingChild = (row) => {
+    const match = row.matches.find((person) => person.id === row.choice);
+    return match?.parent_ids?.some((id) => !chosenParents.includes(id))
+      ? match
+      : null;
+  };
+  const ready =
+    review &&
+    review.children.length > 0 &&
+    !review.children.some(conflictingChild) &&
+    [...review.parents, ...review.children].every(
+      (row) =>
+        row.checked &&
+        row.choice &&
+        (row.choice !== "new" ||
+          (!row.matches.length && !row.repeated) ||
+          row.distinct),
+    );
+  async function save() {
+    if (!ready || pending.current) return;
+    const rows = (group) =>
+      group.map((row) =>
+        row.choice === "new"
+          ? {
+              action: "new",
+              person: row.person,
+              confirmed_distinct: row.distinct,
+            }
+          : { action: "existing", id: row.choice },
+      );
+    const hasAnchor = review.parents.some((row) =>
+      row.matches.some(
+        (p) => p.id === row.choice && p.visible_clan_ids?.length,
+      ),
+    );
+    if (!hasAnchor) {
+      setError("Choose at least one parent already connected to a clan.");
+      return;
+    }
+    pending.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      const saved = await api("/family-batches", {
+        method: "POST",
+        body: JSON.stringify({
+          parents: rows(review.parents),
+          children: rows(review.children),
+        }),
+      });
+      setResult(saved);
+      onSaved(saved);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      pending.current = false;
+      setBusy(false);
+    }
+  }
+  async function correct(match) {
+    setError("");
+    try {
+      setCorrecting(await api("/persons/" + match.id));
+    } catch (e) {
+      setError(e.message);
+    }
+  }
+  function another(parent) {
+    setStarter(parent);
+    setPrefill([parent]);
+    setParentText(fullName(parent));
+    setChildText("");
+    setUnknown(false);
+    setReview(null);
+    setResult(null);
+  }
+  function back() {
+    setParentText(review.parents.map(labelOf).join("\n"));
+    setChildText(review.children.map(labelOf).join("\n"));
+    setReview(null);
+    setError("");
+  }
+  return (
+    <Modal title="Enter several children" close={closeForm}>
+      <div className="family-batch">
+        {result ? (
+          <>
+            <h3 ref={heading} tabIndex={-1}>
+              Family saved
+            </h3>
+            <p role="status">
+              Saved for{" "}
+              <strong>{result.parents.map(fullName).join(" and ")}</strong>
+              {result.parents.length === 1 && " (other parent unrecorded)"}.
+            </p>
+            <p>
+              {result.added} added · {result.linked} linked · {result.already}{" "}
+              already recorded
+            </p>
+            <button className="primary" onClick={() => viewGroup(result)}>
+              View family group
+            </button>
+            {!locked && (
+              <>
+                <h3>Add children with another partner</h3>
+                {result.parents.map((parent) => (
+                  <button
+                    type="button"
+                    key={parent.id}
+                    onClick={() => another(parent)}
+                  >
+                    Keep {fullName(parent)} as a parent
+                  </button>
+                ))}
+              </>
+            )}
+          </>
+        ) : review ? (
+          <>
+            <h3 ref={heading} tabIndex={-1}>
+              Confirm this family
+            </h3>
+            <p>
+              Check each person. Choose an existing record when it is the same
+              person.
+            </p>
+            <p>
+              <strong>Parents:</strong>{" "}
+              {review.parents.map(labelOf).join(" and ")}
+              {review.parents.length === 1 && " (other parent unrecorded)"}
+            </p>
+            <div inert={busy || undefined}>
+              {["parents", "children"].map((kind) =>
+                review[kind].map((row, i) => (
+                  <React.Fragment key={kind + i}>
+                    <ReviewRow
+                      row={row}
+                      label={title(kind, i)}
+                      change={(next) => change(kind, i, next)}
+                      locked={locked && kind === "parents"}
+                      remove={
+                        kind === "children"
+                          ? () =>
+                              setReview({
+                                ...review,
+                                children: review.children.filter(
+                                  (_, index) => index !== i,
+                                ),
+                              })
+                          : null
+                      }
+                    />
+                    {kind === "children" && conflictingChild(row) && (
+                      <p role="alert">
+                        {labelOf(row)} has different parents recorded.{" "}
+                        <button
+                          type="button"
+                          onClick={() => correct(conflictingChild(row))}
+                        >
+                          Review recorded parents
+                        </button>
+                      </p>
+                    )}
+                    {!row.checked && (
+                      <p>Check matches again after editing this name.</p>
+                    )}
+                    {row.choice === "new" &&
+                      row.repeated &&
+                      !row.matches.length && (
+                        <label className="batch-checkbox">
+                          <input
+                            type="checkbox"
+                            checked={row.distinct}
+                            onChange={(e) =>
+                              change(kind, i, {
+                                ...row,
+                                distinct: e.target.checked,
+                              })
+                            }
+                          />
+                          This line is a different person from the other line
+                          with the same name
+                        </label>
+                      )}
+                  </React.Fragment>
+                )),
+              )}
+            </div>
+            {error && (
+              <p role="alert" className="error">
+                {error}
+              </p>
+            )}
+            <div className="batch-actions">
+              <button disabled={busy} onClick={back}>
+                Back to text boxes
+              </button>
+              <button disabled={busy} onClick={() => checkNames(review)}>
+                Check matches again
+              </button>
+              <button
+                className="primary"
+                disabled={busy || !ready}
+                onClick={save}
+              >
+                {busy ? "Working…" : "Save family"}
+              </button>
+            </div>
+          </>
+        ) : (
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              checkNames();
+            }}
+          >
+            <label>
+              Parents
+              <textarea
+                rows={2}
+                value={parentText}
+                readOnly={locked}
+                onChange={(e) => setParentText(e.target.value)}
+                aria-describedby="batch-parent-help"
+              />
+            </label>
+            <p id="batch-parent-help">
+              {locked
+                ? "This generation records only the clan founder as the parent."
+                : "Enter one parent per line, up to two. At least one parent must already be connected to a clan."}
+            </p>
+            {!locked && (
+              <label className="batch-checkbox">
+                <input
+                  type="checkbox"
+                  checked={unknown}
+                  onChange={(e) => setUnknown(e.target.checked)}
+                />{" "}
+                Other parent unrecorded
+              </label>
+            )}
+            <label>
+              Children
+              <textarea
+                rows={7}
+                value={childText}
+                onChange={(e) => setChildText(e.target.value)}
+                aria-describedby="batch-child-help"
+              />
+            </label>
+            <p id="batch-child-help">
+              Enter one child’s full name per line. Press Enter before adding
+              the next child. Blank lines are ignored. Enter up to 30 children
+              at a time.
+            </p>
+            <p role="status">
+              {detected} {detected === 1 ? "child" : "children"} detected
+            </p>
+            {error && (
+              <p role="alert" className="error">
+                {error}
+              </p>
+            )}
+            <button className="primary" disabled={busy || !detected}>
+              {busy ? "Checking names…" : "Review family"}
+            </button>
+          </form>
+        )}
+        {correcting && (
+          <MovePerson
+            person={correcting}
+            close={() => setCorrecting(null)}
+            done={() => {
+              setCorrecting(null);
+              checkNames(review);
+            }}
+          />
+        )}
+      </div>
+    </Modal>
+  );
+}
