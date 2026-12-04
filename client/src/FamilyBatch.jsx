@@ -15,6 +15,83 @@ const comparison = (name) =>
 const title = (kind, i) =>
   kind === "parents" ? "Parent " + (i + 1) : "Child " + (i + 1);
 
+function ChildDetailsFields({ details = {}, change }) {
+  return (
+    <>
+      <div className="batch-fields">
+        <label>
+          Gender (required)
+          <select
+            aria-label="Gender (required)"
+            required
+            value={details.gender || ""}
+            onChange={(event) => change("gender", event.target.value)}
+          >
+            <option value="">Choose gender</option>
+            {["Male", "Female", "Other", "Unknown"].map((value) => (
+              <option key={value}>{value}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Birth date (optional)
+          <input
+            type="date"
+            min="0001-01-01"
+            max={new Date().toISOString().slice(0, 10)}
+            value={details.birth_date || ""}
+            onChange={(event) => change("birth_date", event.target.value)}
+          />
+        </label>
+        <label>
+          Living status
+          <select
+            aria-label="Living status"
+            value={details.life_status || "Unknown"}
+            onChange={(event) => change("life_status", event.target.value)}
+          >
+            {["Unknown", "Living", "Deceased"].map((value) => (
+              <option key={value}>{value}</option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <details>
+        <summary>Birthplace, current location, and notes (optional)</summary>
+        <div className="batch-fields">
+          <label>
+            Birthplace
+            <input
+              maxLength={200}
+              value={details.birth_place || ""}
+              onChange={(event) => change("birth_place", event.target.value)}
+            />
+          </label>
+          <label>
+            Current location
+            <input
+              maxLength={200}
+              value={details.current_location || ""}
+              onChange={(event) =>
+                change("current_location", event.target.value)
+              }
+            />
+          </label>
+        </div>
+        <label>
+          Notes
+          <textarea
+            rows={3}
+            maxLength={5000}
+            value={details.notes || ""}
+            onChange={(event) => change("notes", event.target.value)}
+          />
+        </label>
+      </details>
+    </>
+  );
+}
+
 function fields(text) {
   const [first_name, ...rest] = text.split(" ");
   return { first_name, middle_name: "", last_name: rest.join(" "), suffix: "" };
@@ -230,6 +307,7 @@ export default function FamilyBatch({
   const [childText, setChildText] = useState("");
   const [unknown, setUnknown] = useState(single || person.is_clan_founder);
   const [review, setReview] = useState(null);
+  const [childIndex, setChildIndex] = useState(null);
   const [result, setResult] = useState(null);
   const [previousFamilies, setPreviousFamilies] = useState([]);
   const [savedParentIds, setSavedParentIds] = useState(() => new Set());
@@ -239,7 +317,13 @@ export default function FamilyBatch({
   const [correcting, setCorrecting] = useState(null);
   const pending = useRef(false);
   const heading = useRef(null);
-  const step = result ? "done" : review ? "review" : "entry";
+  const step = result
+    ? "done"
+    : childIndex !== null
+      ? "child-" + childIndex
+      : review
+        ? "review"
+        : "entry";
   useEffect(() => {
     heading.current?.focus();
   }, [step, result]);
@@ -318,6 +402,7 @@ export default function FamilyBatch({
           distinct: false,
           update: false,
           nextName: row.nextName || null,
+          details: row.details,
         };
       };
       setReview({
@@ -394,9 +479,28 @@ export default function FamilyBatch({
           (!row.matches.length && !row.repeated) ||
           row.distinct),
     );
+  const child = childIndex === null ? null : review?.children[childIndex];
+  const lastChild = review && childIndex === review.children.length - 1;
+  const recordedChild = child?.matches.find(
+    (person) => person.id === child.choice,
+  );
+  function stepTo(index) {
+    setError("");
+    setChildIndex(index);
+  }
   async function save() {
     if (!ready || pending.current) return;
-    const rows = (group) =>
+    const missing = review.children.findIndex(
+      (row) => row.choice === "new" && !row.details?.gender,
+    );
+    if (missing !== -1) {
+      setChildIndex(missing);
+      setError(
+        "Choose a gender for this child. Choose Unknown if you’re unsure.",
+      );
+      return;
+    }
+    const rows = (group, includeDetails = false) =>
       group.map((row) =>
         row.update
           ? {
@@ -410,7 +514,9 @@ export default function FamilyBatch({
           : row.choice === "new"
             ? {
                 action: "new",
-                person: row.person,
+                person: includeDetails
+                  ? { ...row.person, ...row.details }
+                  : row.person,
                 confirmed_distinct: row.distinct,
               }
             : { action: "existing", id: row.choice },
@@ -432,13 +538,14 @@ export default function FamilyBatch({
         method: "POST",
         body: JSON.stringify({
           parents: rows(review.parents),
-          children: rows(review.children),
+          children: rows(review.children, true),
         }),
       });
       setSavedParentIds(
         (ids) => new Set([...ids, ...saved.parents.map((parent) => parent.id)]),
       );
       setResult(saved);
+      setChildIndex(null);
       setNextChildId(saved.children?.length === 1 ? saved.children[0].id : "");
       onSaved(saved);
     } catch (e) {
@@ -463,6 +570,7 @@ export default function FamilyBatch({
     setChildText("");
     setUnknown(false);
     setReview(null);
+    setChildIndex(null);
     setResult(null);
     setNextChildId("");
     setError("");
@@ -565,6 +673,85 @@ export default function FamilyBatch({
               </>
             )}
           </>
+        ) : child ? (
+          <form
+            key={childIndex}
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (busy) return;
+              if (lastChild) save();
+              else stepTo(childIndex + 1);
+            }}
+          >
+            <h3 ref={heading} tabIndex={-1}>
+              Child {childIndex + 1} of {review.children.length} ·{" "}
+              {child.update ? fullName(child.nextName) : labelOf(child)}
+            </h3>
+            {child.choice === "new" ? (
+              <>
+                <p>
+                  Enter what you know. Choose Unknown for gender if you’re
+                  unsure.
+                </p>
+                <ChildDetailsFields
+                  details={child.details}
+                  change={(field, value) => {
+                    change("children", childIndex, {
+                      ...child,
+                      details: { ...child.details, [field]: value },
+                    });
+                  }}
+                />
+              </>
+            ) : (
+              <>
+                <p>
+                  {child.update
+                    ? "The name correction will be saved. This child’s other details stay as recorded."
+                    : "This child’s existing record will be used. Their details stay as recorded."}
+                </p>
+                <p>
+                  Gender: {recordedChild?.gender || "Unknown"} · Living status:{" "}
+                  {recordedChild?.life_status || "Unknown"}
+                  {recordedChild?.birth_date &&
+                    " · Born: " + recordedChild.birth_date.slice(0, 10)}
+                </p>
+              </>
+            )}
+            {lastChild && (
+              <p>
+                Save all {review.children.length}{" "}
+                {review.children.length === 1 ? "child entry" : "child entries"}{" "}
+                together.
+              </p>
+            )}
+            {error && (
+              <p className="error" role="alert">
+                {error}
+              </p>
+            )}
+            <div className="batch-actions">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => stepTo(null)}
+              >
+                Back to family review
+              </button>
+              {childIndex > 0 && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => stepTo(childIndex - 1)}
+                >
+                  Previous child
+                </button>
+              )}
+              <button className="primary" disabled={busy}>
+                {busy ? "Saving…" : lastChild ? "Save family" : "Next child"}
+              </button>
+            </div>
+          </form>
         ) : review ? (
           <>
             <h3 ref={heading} tabIndex={-1}>
@@ -672,9 +859,9 @@ export default function FamilyBatch({
               <button
                 className="primary"
                 disabled={busy || !ready}
-                onClick={save}
+                onClick={() => stepTo(0)}
               >
-                {busy ? "Working…" : "Save family"}
+                Review child details
               </button>
             </div>
           </>

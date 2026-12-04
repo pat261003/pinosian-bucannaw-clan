@@ -769,6 +769,26 @@ try {
     .getByRole("button", { name: "Enter several children" })
     .tap();
   const batch = phone.getByRole("dialog", { name: "Enter several children" });
+  async function completeBatchDetails() {
+    await batch
+      .getByRole("button", { name: "Review child details", exact: true })
+      .tap();
+    await expect(
+      batch.getByRole("heading", { name: /^Child 1 of / }),
+    ).toBeVisible();
+    for (;;) {
+      const gender = batch.getByLabel("Gender (required)", { exact: true });
+      if (await gender.isVisible()) await gender.selectOption("Unknown");
+      const next = batch.getByRole("button", {
+        name: "Next child",
+        exact: true,
+      });
+      if (!(await next.isVisible())) break;
+      await next.tap();
+    }
+    await batch.getByRole("button", { name: "Save family", exact: true }).tap();
+  }
+
   await batch
     .getByRole("textbox", { name: "Parents", exact: true })
     .fill("First Known Parent\nFirst Bulk Partner");
@@ -782,11 +802,64 @@ try {
     .getByRole("group", { name: /Child 1/ })
     .getByRole("combobox");
   await expect(
-    batch.getByRole("button", { name: "Save family" }),
+    batch.getByRole("button", { name: "Review child details" }),
   ).toBeDisabled();
   await match.selectOption({ label: "Batch Existing Child" });
-  await batch.getByRole("button", { name: "Save family" }).tap();
+  await batch.getByRole("button", { name: "Review child details" }).tap();
+  await expect(
+    batch.getByRole("heading", { name: "Child 1 of 2 · Batch Existing Child" }),
+  ).toBeVisible();
+  await expect(
+    batch.getByLabel("Gender (required)", { exact: true }),
+  ).toHaveCount(0);
+  await batch.getByRole("button", { name: "Next child", exact: true }).tap();
+  await expect(
+    batch.getByRole("heading", { name: "Child 2 of 2 · New Bulk Child" }),
+  ).toBeVisible();
+  await batch.getByRole("button", { name: "Save family", exact: true }).tap();
+  await expect(
+    batch.getByLabel("Gender (required)", { exact: true }),
+  ).toHaveValue("");
+  await batch
+    .getByLabel("Gender (required)", { exact: true })
+    .selectOption("Female");
+  await batch
+    .getByLabel("Birth date (optional)", { exact: true })
+    .fill("2000-02-29");
+  await batch
+    .getByLabel("Living status", { exact: true })
+    .selectOption("Living");
+  await batch
+    .getByText("Birthplace, current location, and notes (optional)", {
+      exact: true,
+    })
+    .tap();
+  await batch.getByLabel("Birthplace", { exact: true }).fill("Test birthplace");
+  await batch
+    .getByLabel("Current location", { exact: true })
+    .fill("Test location");
+  await batch.getByLabel("Notes", { exact: true }).fill("Test family notes");
+  await batch
+    .getByRole("button", { name: "Previous child", exact: true })
+    .tap();
+  await batch.getByRole("button", { name: "Next child", exact: true }).tap();
+  await expect(
+    batch.getByLabel("Gender (required)", { exact: true }),
+  ).toHaveValue("Female");
+  await batch.getByRole("button", { name: "Save family", exact: true }).tap();
   await expect(batch).toContainText("1 added · 1 linked · 0 already recorded");
+  const newChildSearch = await page.request.get(
+    "http://127.0.0.1:3002/api/search?q=New%20Bulk%20Child",
+  );
+  const savedDetails = (await newChildSearch.json()).items[0];
+  expect(savedDetails).toMatchObject({
+    gender: "Female",
+    birth_date: "2000-02-29",
+    life_status: "Living",
+    birth_place: "Test birthplace",
+    current_location: "Test location",
+    notes: "Test family notes",
+  });
   await expect(batch.getByLabel("Child to continue with")).toContainText(
     "Batch Existing Child",
   );
@@ -812,7 +885,7 @@ try {
     .getByRole("textbox", { name: "Children", exact: true })
     .fill("First Child From Second Pair\nAnother Bulk Child");
   await batch.getByRole("button", { name: "Review family" }).tap();
-  await batch.getByRole("button", { name: "Save family" }).tap();
+  await completeBatchDetails();
   await expect(batch).toContainText(
     "Saved for First Known Parent and Second Bulk Partner",
   );
@@ -833,7 +906,7 @@ try {
     .getByRole("textbox", { name: "Children", exact: true })
     .fill("Next Bulk Descendant");
   await batch.getByRole("button", { name: "Review family" }).tap();
-  await batch.getByRole("button", { name: "Save family" }).tap();
+  await completeBatchDetails();
   await expect(batch).toContainText(
     "Saved for Another Bulk Child and Next Bulk Partner",
   );
@@ -868,7 +941,7 @@ try {
     .getByRole("textbox", { name: "Children", exact: true })
     .fill("Sibling Bulk Descendant");
   await batch.getByRole("button", { name: "Review family" }).tap();
-  await batch.getByRole("button", { name: "Save family" }).tap();
+  await completeBatchDetails();
   await expect(batch).toContainText("Saved for First Child From Second Pair");
   await expect(
     batch.getByRole("button", { name: "Back to sibling list" }),
@@ -912,7 +985,7 @@ try {
   await batch.getByRole("button", { name: "Review family" }).tap();
   await expect(batch.locator(".duplicate-child")).toHaveCount(2);
   await expect(
-    batch.getByRole("button", { name: "Save family" }),
+    batch.getByRole("button", { name: "Review child details" }),
   ).toBeDisabled();
   await batch
     .getByRole("button", { name: "Remove child 2 from this batch" })
@@ -926,7 +999,7 @@ try {
   await existingChild
     .getByLabel("Given name", { exact: true })
     .fill("Corrected");
-  await batch.getByRole("button", { name: "Save family" }).tap();
+  await completeBatchDetails();
   await expect(batch).toContainText(
     "1 added · 0 linked · 0 already recorded · 1 name updated",
   );

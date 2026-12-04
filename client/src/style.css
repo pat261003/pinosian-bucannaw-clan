@@ -3038,10 +3038,11 @@ dialog:not(.fullscreen-tree):not(.print-dialog) {
   font-weight: 700;
   max-width: 100%;
 }
-.batch-row details {
+.batch-row details,
+.family-batch form > details {
   margin: 8px 0;
 }
-.batch-row summary {
+.family-batch summary {
   cursor: pointer;
   min-height: 44px;
   padding: 8px 0;
