@@ -841,9 +841,18 @@ try {
   await expect(batch).toContainText(
     "Saved for First Known Parent and Second Bulk Partner",
   );
-  await expect(batch.getByLabel("Child to continue with")).toContainText(
-    "Another Bulk Child",
-  );
+  await expect(
+    batch.getByRole("option", {
+      name: "2. Another Bulk Child · Family saved",
+      exact: true,
+    }),
+  ).toHaveCount(1);
+  await expect(
+    batch.getByRole("option", {
+      name: "1. First Child From Second Pair",
+      exact: true,
+    }),
+  ).toHaveCount(1);
   await batch
     .getByLabel("Child to continue with")
     .selectOption({ label: "1. First Child From Second Pair" });
@@ -864,9 +873,31 @@ try {
   await expect(
     batch.getByRole("button", { name: "Back to sibling list" }),
   ).toBeVisible();
+  await batch.getByRole("button", { name: "Back to sibling list" }).tap();
+  await expect(
+    batch.getByRole("option", {
+      name: "1. First Child From Second Pair · Family saved",
+      exact: true,
+    }),
+  ).toHaveCount(1);
+  await expect(
+    batch.getByRole("option", {
+      name: "2. Another Bulk Child · Family saved",
+      exact: true,
+    }),
+  ).toHaveCount(1);
+  await batch
+    .getByLabel("Child to continue with")
+    .selectOption({ label: "2. Another Bulk Child · Family saved" });
+  await expect(
+    batch.getByRole("button", { name: "Continue with this child" }),
+  ).toBeEnabled();
   await batch.getByRole("button", { name: "View family group" }).tap();
-  const bulkCards = phone.locator(".person-detail .family-card");
-  await expect(bulkCards).toContainText("Sibling Bulk Descendant");
+  await expect(
+    phone
+      .locator(".person-detail .family-card")
+      .filter({ hasText: "Second Bulk Partner" }),
+  ).toContainText("First Child From Second Pair");
   await searchFor(phone, "Additional Clan 1");
   await phone
     .locator(".relative-actions")

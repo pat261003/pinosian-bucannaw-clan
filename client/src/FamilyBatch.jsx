@@ -151,6 +151,7 @@ export default function FamilyBatch({
   const [review, setReview] = useState(null);
   const [result, setResult] = useState(null);
   const [previousFamilies, setPreviousFamilies] = useState([]);
+  const [savedParentIds, setSavedParentIds] = useState(() => new Set());
   const [nextChildId, setNextChildId] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -293,6 +294,9 @@ export default function FamilyBatch({
           children: rows(review.children),
         }),
       });
+      setSavedParentIds(
+        (ids) => new Set([...ids, ...saved.parents.map((parent) => parent.id)]),
+      );
       setResult(saved);
       setNextChildId(saved.children?.length === 1 ? saved.children[0].id : "");
       onSaved(saved);
@@ -372,7 +376,8 @@ export default function FamilyBatch({
                 <h3>Continue to the next generation</h3>
                 <p>
                   Choose a child from this batch to enter their partner and
-                  children.
+                  children. “Family saved” marks a child whose family you saved
+                  during this entry session.
                 </p>
                 <label>
                   Child to continue with
@@ -384,6 +389,7 @@ export default function FamilyBatch({
                     {result.children.map((child, index) => (
                       <option key={child.id} value={child.id}>
                         {index + 1}. {fullName(child)}
+                        {savedParentIds.has(child.id) && " · Family saved"}
                       </option>
                     ))}
                   </select>
