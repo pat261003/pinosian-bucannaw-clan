@@ -11,6 +11,7 @@ import {
   personSchema,
   createPerson,
   createOtherParent,
+  protectedFounders,
   union,
   addParents,
   ensurePerson,
@@ -85,6 +86,7 @@ export function createApp(db, { requestsPerMinute = 240 } = {}) {
       limit,
     };
   };
+  app.get("/api/clans", async (req, res) => res.json((await graph(db)).clans));
   app.get(
     ["/api/persons", "/api/search", "/api/branches"],
     async (req, res) => {
@@ -99,7 +101,16 @@ export function createApp(db, { requestsPerMinute = 240 } = {}) {
         people = people.filter((p) => g.roots.includes(p.id));
       if (req.query.branch)
         people = people.filter((p) => p.branches.includes(req.query.branch));
-      res.json(page(req, people));
+      const clan = req.query.clan ? idSchema.parse(req.query.clan) : null;
+      if (clan)
+        people = people.filter((p) => p.visible_clan_ids.includes(clan));
+      const result = page(req, people);
+      if (q)
+        result.items = result.items.map((p) => ({
+          ...p,
+          search_path: detail(g, p.id, true, clan).tree_path?.members || [],
+        }));
+      res.json(result);
     },
   );
   app.get("/api/stats", async (req, res) => {
@@ -120,7 +131,7 @@ export function createApp(db, { requestsPerMinute = 240 } = {}) {
       fail("Select a person for immediate-family printing.");
     res.json(printReport(await graph(db), root, scope));
   });
-  function detail(g, id, withTreePath = false) {
+  function detail(g, id, withTreePath = false, clan = null) {
     const p = g.byId.get(id);
     if (!p) fail("Family member not found.", 404);
     const ancestorIds = new Set(),
@@ -139,7 +150,7 @@ export function createApp(db, { requestsPerMinute = 240 } = {}) {
       const pending = [target],
         next = new Map([[target, null]]);
       for (const member of pending) {
-        if (g.byId.get(member).is_clan_head) {
+        if (clan ? member === clan : g.byId.get(member).is_clan_head) {
           const members = [],
             pages = [];
           for (let at = member; at;) {
@@ -284,7 +295,12 @@ export function createApp(db, { requestsPerMinute = 240 } = {}) {
   });
   app.get("/api/tree/:id", async (req, res) => {
     const g = await graph(db),
-      p = detail(g, req.params.id, true);
+      p = detail(
+        g,
+        req.params.id,
+        true,
+        req.query.clan ? idSchema.parse(req.query.clan) : null,
+      );
     const family =
       p.families.find((f) => String(f.id || "single") === req.query.union) ||
       p.families[0] ||
@@ -321,6 +337,9 @@ export function createApp(db, { requestsPerMinute = 240 } = {}) {
           [parent, body.union_id],
         )
       ).rows.map((r) => r.child_id);
+      const founders = await protectedFounders(c);
+      if (current.some((id) => founders.has(id)))
+        fail("The six clans keep their existing order.", 409);
       if (
         new Set(body.child_ids).size !== body.child_ids.length ||
         current.length !== body.child_ids.length ||
@@ -348,6 +367,8 @@ export function createApp(db, { requestsPerMinute = 240 } = {}) {
         .parse(req.body);
     await db.transaction(async (c) => {
       await ensurePerson(c, child);
+      if ((await protectedFounders(c)).has(child))
+        fail("The six clan founders cannot be moved.", 409);
       if (
         (await c.query("SELECT 1 FROM clan_heads WHERE person_id=$1", [child]))
           .rows.length
@@ -388,6 +409,8 @@ export function createApp(db, { requestsPerMinute = 240 } = {}) {
     const id = idSchema.parse(req.params.id);
     await db.transaction(async (c) => {
       await ensurePerson(c, id);
+      if ((await protectedFounders(c)).has(id))
+        fail("The six clan founders cannot be deleted.", 409);
       if (
         (await c.query("SELECT 1 FROM clan_heads WHERE person_id=$1", [id]))
           .rows.length
@@ -419,6 +442,8 @@ export function createApp(db, { requestsPerMinute = 240 } = {}) {
     res.json(
       await db.transaction(async (c) => {
         await ensurePerson(c, req.params.id);
+        if ((await protectedFounders(c)).has(req.params.id))
+          fail("The six clan founders cannot be edited.", 409);
         const keys = Object.keys(p);
         return (
           await c.query(

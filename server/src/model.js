@@ -79,7 +79,66 @@ export async function graph(db) {
   links.sort((a, b) =>
     compareChildren(byId.get(a.child_id), byId.get(b.child_id)),
   );
-  return { people: [...byId.values()], unions, links, roots, byId };
+  const heads = people.filter((p) => p.is_clan_head).map((p) => p.id);
+  const clanIds =
+    heads.length === 2
+      ? [
+          ...new Set(
+            links
+              .filter(
+                (link) =>
+                  link.parent_id === heads[0] &&
+                  links.some(
+                    (other) =>
+                      other.parent_id === heads[1] &&
+                      other.child_id === link.child_id,
+                  ),
+              )
+              .map((link) => link.child_id),
+          ),
+        ]
+      : [];
+  const clans = clanIds.length >= 6 ? clanIds.map((id) => byId.get(id)) : [];
+  const founderIds = new Set(clans.map((p) => p.id));
+  for (const member of byId.values()) {
+    member.is_clan_founder = founderIds.has(member.id);
+    member.clan_ids = member.is_clan_founder ? [member.id] : [];
+  }
+  for (const id of queue) {
+    for (const childId of children.get(id) || []) {
+      const child = byId.get(childId);
+      child.clan_ids = [
+        ...new Set([...child.clan_ids, ...byId.get(id).clan_ids]),
+      ];
+    }
+  }
+  for (const member of byId.values())
+    member.visible_clan_ids = [...member.clan_ids];
+  for (const pair of unions) {
+    const a = byId.get(pair.person1_id),
+      b = byId.get(pair.person2_id);
+    a.visible_clan_ids = [...new Set([...a.visible_clan_ids, ...b.clan_ids])];
+    b.visible_clan_ids = [...new Set([...b.visible_clan_ids, ...a.clan_ids])];
+  }
+  return {
+    people: [...byId.values()],
+    unions,
+    links,
+    roots,
+    byId,
+    clans,
+    founderIds,
+  };
+}
+
+// A fresh tree can be seeded until the six shared founding records exist.
+export async function protectedFounders(db) {
+  const { rows } = await db.query(`
+    SELECT r.child_id FROM parent_child_relationships r
+    JOIN clan_heads h ON h.person_id=r.parent_id
+    GROUP BY r.child_id HAVING count(*)=2
+  `);
+  return new Set(rows.length >= 6 ? rows.map((row) => row.child_id) : []);
 }
 export async function ensurePerson(db, id) {
   idSchema.parse(id);
@@ -87,6 +146,12 @@ export async function ensurePerson(db, id) {
   if (!p.rows.length) fail("Family member not found.", 404);
 }
 export async function union(db, a, b, reuse = false) {
+  const founders = await protectedFounders(db);
+  if (founders.has(a) || founders.has(b))
+    fail(
+      "The six clan founders do not have partner records. Start with their children.",
+      409,
+    );
   const heads = (await db.query("SELECT person_id FROM clan_heads")).rows.map(
     (h) => h.person_id,
   );
@@ -124,6 +189,17 @@ export async function addParents(
   );
   if (heads.includes(child))
     fail("The clan heads are the starting ancestors of this tree.");
+  const founders = await protectedFounders(db);
+  if (founders.has(child))
+    fail(
+      "The six clan founders must stay connected to Pinosian and Bucannaw.",
+      409,
+    );
+  if (founders.size && parents.some((id) => heads.includes(id)))
+    fail(
+      "The six clans are already recorded. Choose a clan to add a descendant.",
+      409,
+    );
   if (parents.some((id) => heads.includes(id)))
     parents = [...new Set([...parents, ...heads])];
   await ensurePerson(db, child);
@@ -140,6 +216,11 @@ export async function addParents(
       409,
     );
   const combined = [...new Set([...prior.map((r) => r.parent_id), ...parents])];
+  if (combined.length > 1 && combined.some((id) => founders.has(id)))
+    fail(
+      "Record the clan founder as the only parent for this generation.",
+      409,
+    );
   if (combined.includes(child)) fail("A person cannot be their own parent.");
   if (combined.length > 2)
     fail(

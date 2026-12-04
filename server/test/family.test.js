@@ -733,3 +733,131 @@ test("a drafted second parent is saved with the child and rolls back on a failed
     .expect(409);
   assert.equal((await search("New atomic child")).total, 0);
 });
+
+test("six clan founders are protected and a cross-clan child has one record in both branches", async () => {
+  const isolated = embeddedDatabase(new PGlite());
+  try {
+    await migrate(isolated);
+    const service = createApp(isolated);
+    const api = request(service);
+    const heads = (await api.get("/api/heads").expect(200)).body;
+    const add = (first_name, relation) =>
+      api
+        .post("/api/persons")
+        .send({ first_name, gender: "Unknown", relation });
+    const founders = [];
+    for (let i = 1; i <= 6; i++) {
+      founders.push(
+        (
+          await add("Founding Clan " + i, {
+            type: "child",
+            person_id: heads[0].id,
+          }).expect(201)
+        ).body,
+      );
+    }
+    const first = founders[0].id,
+      second = founders[1].id;
+    assert.deepEqual(
+      (await api.get("/api/clans").expect(200)).body.map((p) => p.id),
+      founders.map((p) => p.id),
+    );
+    await add("Seventh Clan", { type: "child", person_id: heads[0].id }).expect(
+      409,
+    );
+    await add("Founder Partner", { type: "spouse", person_id: first }).expect(
+      409,
+    );
+    await api
+      .put("/api/persons/" + first)
+      .send({ first_name: "Changed", gender: "Unknown" })
+      .expect(409);
+    await api.delete("/api/persons/" + first).expect(409);
+    await api
+      .put("/api/persons/" + first + "/parents")
+      .send({ parent_ids: [second] })
+      .expect(409);
+    const headPerson = (
+      await api.get("/api/persons/" + heads[0].id).expect(200)
+    ).body;
+    await api
+      .post("/api/unions/" + headPerson.families[0].id + "/children")
+      .send({ child_id: founders[1].id })
+      .expect(409);
+    const founder = (await api.get("/api/persons/" + first).expect(200)).body;
+    await api
+      .delete("/api/relationships/" + founder.parents[0].relationship_id)
+      .expect(409);
+    await api
+      .put("/api/persons/" + heads[0].id + "/child-order")
+      .send({
+        union_id: headPerson.families[0].id,
+        child_ids: founders.map((p) => p.id).reverse(),
+      })
+      .expect(409);
+    const a = (
+      await add("First Clan Descendant", {
+        type: "child",
+        person_id: first,
+      }).expect(201)
+    ).body;
+    const b = (
+      await add("Second Clan Descendant", {
+        type: "child",
+        person_id: second,
+      }).expect(201)
+    ).body;
+    await api
+      .post("/api/unions")
+      .send({ person1_id: first, person2_id: b.id })
+      .expect(409);
+    await api
+      .post("/api/relationships/parent-child")
+      .send({ parent_id: b.id, child_id: a.id })
+      .expect(409);
+    const c = (
+      await add("Shared Descendant", {
+        type: "child",
+        person_id: a.id,
+        other_parent_id: b.id,
+      }).expect(201)
+    ).body;
+    for (const clan of [first, second]) {
+      const search = (
+        await api
+          .get("/api/search")
+          .query({ clan, q: "Shared Descendant" })
+          .expect(200)
+      ).body;
+      assert.deepEqual(
+        search.items.map((p) => p.id),
+        [c.id],
+      );
+      assert.equal(search.items[0].search_path[0].id, clan);
+      const branch = (
+        await api
+          .get("/api/tree/" + c.id)
+          .query({ clan })
+          .expect(200)
+      ).body.person;
+      assert.equal(branch.tree_path.members[0].id, clan);
+    }
+    const existing = (await add("Existing Unlinked Member").expect(201)).body;
+    await api
+      .post("/api/relationships/parent-child")
+      .send({
+        parent_id: first,
+        child_id: existing.id,
+        confirmed_parents: true,
+      })
+      .expect(201);
+    const linked = (await api.get("/api/persons/" + existing.id).expect(200))
+      .body;
+    assert.deepEqual(
+      linked.parents.map((p) => p.id),
+      [first],
+    );
+  } finally {
+    await isolated.close();
+  }
+});
