@@ -150,6 +150,7 @@ export default function FamilyBatch({
   const [unknown, setUnknown] = useState(single || person.is_clan_founder);
   const [review, setReview] = useState(null);
   const [result, setResult] = useState(null);
+  const [previousFamilies, setPreviousFamilies] = useState([]);
   const [nextChildId, setNextChildId] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -159,7 +160,7 @@ export default function FamilyBatch({
   const step = result ? "done" : review ? "review" : "entry";
   useEffect(() => {
     heading.current?.focus();
-  }, [step]);
+  }, [step, result]);
   const locked = starter.is_clan_founder;
   const detected = lines(childText).length;
   const closeForm = () => {
@@ -321,6 +322,20 @@ export default function FamilyBatch({
     setNextChildId("");
     setError("");
   }
+  function continueWithChild() {
+    const child = result.children.find((person) => person.id === nextChildId);
+    if (!child) return;
+    setPreviousFamilies((families) => [...families, result]);
+    startWithParent(child);
+  }
+  function backToSiblingList() {
+    const family = previousFamilies.at(-1);
+    if (!family) return;
+    setPreviousFamilies((families) => families.slice(0, -1));
+    setResult(family);
+    setNextChildId("");
+    setError("");
+  }
   function back() {
     setParentText(review.parents.map(labelOf).join("\n"));
     setChildText(review.children.map(labelOf).join("\n"));
@@ -347,6 +362,11 @@ export default function FamilyBatch({
             <button className="primary" onClick={() => viewGroup(result)}>
               View family group
             </button>
+            {previousFamilies.length > 0 && (
+              <button type="button" onClick={backToSiblingList}>
+                Back to sibling list
+              </button>
+            )}
             {result.children?.length > 0 && (
               <>
                 <h3>Continue to the next generation</h3>
@@ -371,17 +391,13 @@ export default function FamilyBatch({
                 <button
                   type="button"
                   disabled={!nextChildId}
-                  onClick={() =>
-                    startWithParent(
-                      result.children.find((child) => child.id === nextChildId),
-                    )
-                  }
+                  onClick={continueWithChild}
                 >
                   Continue with this child
                 </button>
               </>
             )}
-            {!locked && (
+            {!result.parents.some((parent) => parent.is_clan_founder) && (
               <>
                 <h3>Add children with another partner</h3>
                 {result.parents.map((parent) => (
